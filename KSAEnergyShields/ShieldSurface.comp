@@ -1,0 +1,81 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 1, binding = 0, rgba16f) uniform image2D sceneColor;
+layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
+
+layout(push_constant) uniform Surface
+{
+	mat4 invViewProjection;
+	vec4 centreRadius;
+	vec4 axisStretch;
+	vec4 colour;
+	vec4 tile; // origin in pixels, marker flag, unused
+} pc;
+
+vec3 unproject(vec2 uv, float z)
+{
+	vec4 p = pc.invViewProjection * vec4(uv * 2.0 - 1.0, z, 1.0);
+	return p.xyz / p.w;
+}
+
+vec3 toSphere(vec3 p)
+{
+	vec3 axis = pc.axisStretch.xyz;
+	return p + axis * (dot(p, axis) * (1.0 / pc.axisStretch.w - 1.0));
+}
+
+void main()
+{
+	ivec2 pixel = ivec2(pc.tile.xy) + ivec2(gl_GlobalInvocationID.xy);
+	ivec2 size = imageSize(sceneColor);
+	if (any(greaterThanEqual(pixel, size))) return;
+
+	vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+	vec3 nearPoint = unproject(uv, 1.0);
+	vec3 ray = normalize(unproject(uv, 0.5) - nearPoint);
+	float radius = pc.centreRadius.w;
+	vec3 origin = toSphere(nearPoint - pc.centreRadius.xyz) / radius;
+	vec3 direction = toSphere(ray);
+	float scale = length(direction);
+	direction /= scale;
+
+	// Closest approach avoids subtracting two squared orbital distances at the silhouette.
+	float along = -dot(origin, direction);
+	vec3 crossRay = cross(origin, direction);
+	float impact = length(crossRay);
+	float z = texelFetch(sceneDepth, pixel, 0).r;
+	float limit = z > 0.0 ? dot(unproject(uv, z) - nearPoint, ray) : 1e30;
+	float closest = along * radius / scale;
+	if (impact >= 1.0 && closest <= 0.0) return;
+
+	vec2 uvX = uv + vec2(1.0 / float(size.x), 0.0);
+	vec2 uvY = uv + vec2(0.0, 1.0 / float(size.y));
+	vec3 nearX = unproject(uvX, 1.0);
+	vec3 nearY = unproject(uvY, 1.0);
+	vec3 rayX = normalize(unproject(uvX, 0.5) - nearX);
+	vec3 rayY = normalize(unproject(uvY, 0.5) - nearY);
+	float footprint = max(length((nearX - nearPoint) + max(0.0, closest) * (rayX - ray)),
+	                      length((nearY - nearPoint) + max(0.0, closest) * (rayY - ray)));
+	float aa = clamp(0.6 * footprint / radius, 1e-5, 0.5);
+	float coverage = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, impact);
+	if (coverage <= 0.0) return;
+
+	float halfChord = sqrt(max(0.0, (1.0 - impact) * (1.0 + impact)));
+	float entry = (along - halfChord) * radius / scale;
+	float exit = (along + halfChord) * radius / scale;
+	bool entering = entry >= 0.0;
+	float at = entering ? entry : exit;
+	if (!(at >= 0.0 && at < limit)) return;
+
+	vec3 normal = normalize(toSphere(cross(direction, crossRay) + direction * (entering ? -halfChord : halfChord)));
+	float rim = 1.0 - abs(dot(ray, normal));
+	float alpha = pc.colour.a * coverage;
+	if (pc.tile.z == 0.0)
+		alpha *= 0.22 + 0.78 * rim * rim;
+	else
+		alpha *= 1.0 - 0.5 * rim;
+
+	vec4 behind = imageLoad(sceneColor, pixel);
+	imageStore(sceneColor, pixel, vec4(mix(behind.rgb, pc.colour.rgb, alpha), behind.a));
+}

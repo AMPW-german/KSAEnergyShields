@@ -16,8 +16,8 @@ internal sealed class ShieldHitField
 	internal static double MarkerRadius(double shieldRadius, double energyJoules, double pointJoules)
 	{
 		double energyScale = Math.Sqrt(energyJoules / pointJoules);
-		return Math.Clamp(shieldRadius * (0.008 + 0.012 * energyScale),
-			Math.Max(0.04, shieldRadius * 0.002), shieldRadius * 0.1);
+		double baseRadius = Math.Max(0.04, shieldRadius * 0.008);
+		return Math.Min(baseRadius + shieldRadius * 0.012 * energyScale, shieldRadius * 0.1);
 	}
 
 	internal void Add(double3 areaDirection, double energyJoules, long atTicks)

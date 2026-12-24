@@ -1,7 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-	<PropertyGroup>
-		<IncludeHarmony>false</IncludeHarmony>
-	</PropertyGroup>
 	<Import Project="..\tooling\msbuild\KsaMod.props" />
 
 	<PropertyGroup>
@@ -19,6 +16,10 @@
 
 	<ItemGroup>
 		<StarMapModDependency Include="KSArmory" Optional="true" ImportedAssemblies="KSArmory" />
+		<StarMapExportedAssembly Include="KSAEnergyShields" />
+		<PackageReference Update="Lib.Harmony" IncludeAssets="compile" PrivateAssets="all" />
+		<None Update="ShieldShaders.xml" CopyToOutputDirectory="PreserveNewest" ModManifestArray="assets" />
+		<None Update="ShieldSurface.comp" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<Import Project="..\tooling\msbuild\KsaMod.targets" />

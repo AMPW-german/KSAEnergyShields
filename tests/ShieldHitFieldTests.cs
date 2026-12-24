@@ -20,11 +20,13 @@ public sealed class ShieldHitFieldTests
 		Assert.True(field.Hits[0].AreaDirection.Y > 0);
 	}
 
-	[Fact]
-	public void MarkerGrowsAsAbsorbedEnergyAccumulates()
+	[Theory]
+	[InlineData(2.5)]
+	[InlineData(3000.0)]
+	public void MarkerGrowsEvenForSmallAmountsOfAbsorbedEnergy(double shieldRadius)
 	{
-		double smallHit = ShieldHitField.MarkerRadius(100.0, 1e6, 3e6);
-		double largeHit = ShieldHitField.MarkerRadius(100.0, 9e6, 3e6);
+		double smallHit = ShieldHitField.MarkerRadius(shieldRadius, 1e3, 3e6);
+		double largeHit = ShieldHitField.MarkerRadius(shieldRadius, 9e3, 3e6);
 
 		Assert.True(largeHit > smallHit);
 	}

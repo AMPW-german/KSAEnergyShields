@@ -10,7 +10,8 @@ A [Kitten Space Agency](https://kittenspaceagency.com) (KSA) code mod built on
 
 - `KSAEnergyShields/KSAEnergyShields.csproj` — the mod project (imports `tooling/msbuild/KsaMod.props` / `KsaMod.targets`)
 - `KSAEnergyShields/Mod.cs` — StarMap entry point and bubble preview controls
-- `KSAEnergyShields/BubblePreview.cs` — world-space shield shell and energy-scaled beam-hit markers
+- `KSAEnergyShields/BubblePreview.cs` — craft-attached preview and hit animation host
+- `KSAEnergyShields/ShieldSurface.comp` — translucent, depth-aware sphere and ellipsoid rendering
 - `integrations/KSArmory/` — beam adapter assembly bundled inside the Energy Shields mod
 - [Architecture plan](docs/PERRY-RHODAN-MOD-PLAN.md) — layered shields, KSArmory interoperability, and Perry Rhodan content
 - `tooling/` — KSAModTools submodule (MSBuild props/targets and CI actions)
@@ -37,16 +38,43 @@ Build with `dotnet build -c Release -p:CopyToLocalMods=false -p:KSArmoryDll=/pat
 to stage the mod under `Release/KSAEnergyShields/` without replacing the installed copy. Enable the mod in a KSA
 profile launched through StarMap. In flight, open **Energy Shields Preview** and click
 **Spawn bubble on controlled craft**. At `1.0x` the bubble is spherical. To preview an oval,
-increase **Bubble stretch along craft X** before spawning. The translucent blue shell
-and wire contour should stay around the original craft and the oval's long axis should rotate with it.
-Click **Remove bubble**
-to clear it, or leave flight and verify that a disposed craft's bubble does not reappear.
+increase **Bubble stretch along craft X** before spawning. Orbit the camera and move it
+through the shell: its rim should stay smooth, the craft should remain visible under the tint,
+and from inside the far wall should still be visible where the hull does not occlude it.
+Repeat with a stretched layer and with the HUD hidden. The oval's long axis should rotate
+with the craft. Click **Remove bubble** to clear it, or leave flight and verify that a
+disposed craft's bubble does not reappear.
 
-When KSArmory is disabled or unavailable at runtime, this preview is visual only. The shell
-and contour are drawn in world space.
-Contour tessellation follows projected size so close views stay smooth without fixed high polygon
-counts at a distance. It uses no generator part or KSA collider. Reentry protection
-is deferred until a usable KSA heating model exists.
+When KSArmory is disabled or unavailable at runtime, this preview is visual only. In the
+main viewport the shader intersects the camera rays with the world-space shield directly,
+so there is no mesh resolution to tune. It uses no generator part or KSA collider.
+Reentry protection is deferred until a usable KSA heating model exists.
+
+## Custom hit animations
+
+A StarMap mod can reference `KSAEnergyShields.dll` and declare an assembly import:
+
+```toml
+[[StarMap.ModDependencies]]
+ModId = "KSAEnergyShields"
+ImportedAssemblies = ["KSAEnergyShields"]
+```
+
+Implement `IShieldHitAnimation` and call
+`ShieldPreview.RegisterHitAnimation("YourMod.YourEffect", craft => new YourEffect())`
+from the mod's all-mods-loaded hook. Keep the returned registration and dispose it on
+unload. Pick the registered effect under **New bubble hit animation** before spawning.
+Registration and disposal belong on the main thread. Each bubble gets its own effect
+instance; unregistering prevents new instances but does not change a spawned bubble.
+
+`Draw` receives a frame for each live hit, with its craft-local and camera-relative
+positions in metres, outward normal in the render frame, merged absorbed joules, layer
+radius, real-time age and selected highlight color. `LifetimeSeconds` sets how long an
+unrefreshed hit remains available (up to 60 seconds). Use the supplied canvas during
+`Draw` to submit zero or more translucent world-space markers; do not retain it. The
+default effect is one fading sphere that grows with accumulated energy. A future part
+template can select or supply an effect without subclassing `BubblePreview`; part-backed
+shields are not implemented yet.
 
 ## Beam interception smoke test
 
@@ -86,9 +114,8 @@ Point patches represent the same fraction of actual surface area on either shape
 (1–100% of its surface). The readout shows the point reserve at each layer's most recent
 contact. Local depletion halves every 8 simulated seconds; the total reserve recharges at
 0.5 MJ per simulated second after 2 seconds without absorption. These are test values.
-Only damaging optical beams are wired in; projectile hits, blast, generator parts, and
-depth-tested production rendering are not implemented yet. Spherical layers use KSA's world-space
-gizmo sphere; stretched layers use an adaptively tessellated world-space wire contour.
+Only damaging optical beams are wired in; projectile hits, blast and generator parts are
+not implemented yet.
 
 ## CI
 

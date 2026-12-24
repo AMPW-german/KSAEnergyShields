@@ -13,6 +13,7 @@ public class KSAEnergyShields
 	private string _beamStatus = "Checking for KSArmory...";
 	private float _nextPatchPercent = 5f;
 	private float _nextStretch = 1f;
+	private string? _nextAnimation;
 	private float _highlightRed = 0.08f;
 	private float _highlightGreen = 0.42f;
 	private float _highlightBlue = 1f;
@@ -24,6 +25,7 @@ public class KSAEnergyShields
 	public void AllModsLoaded()
 	{
 		if (_modDirectory is null || _beamRegistration is not null) return;
+		ShieldSurfacePass.Install();
 		(_beamRegistration, _beamStatus) = OptionalBeamAdapter.Connect(_modDirectory);
 		Console.WriteLine($"[KSAEnergyShields] {_beamStatus}");
 	}
@@ -48,6 +50,15 @@ public class KSAEnergyShields
 		if (ImGui.Begin("Energy Shields Preview"))
 		{
 			ImGui.TextDisabled(_beamStatus);
+			if (ShieldPreview.Active is null && ImGui.BeginCombo("New bubble hit animation", _nextAnimation ?? "Default"))
+			{
+				if (ImGui.Selectable("Default", _nextAnimation is null))
+					_nextAnimation = null;
+				foreach (string id in ShieldPreview.AnimationIds)
+					if (ImGui.Selectable(id, id == _nextAnimation))
+						_nextAnimation = id;
+				ImGui.EndCombo();
+			}
 			if (ImGui.SliderFloat("New layer patch area (%)", ref _nextPatchPercent, 1f, 100f, "%.0f"))
 				_nextPatchPercent = float.IsFinite(_nextPatchPercent) ? Math.Clamp(_nextPatchPercent, 1f, 100f) : 5f;
 			if (ImGui.SliderFloat("Bubble stretch along craft X", ref _nextStretch, 1f, 4f, "%.1fx"))
@@ -85,7 +96,7 @@ public class KSAEnergyShields
 			{
 				if (ImGui.Button("Spawn bubble on controlled craft"))
 				{
-					var bubble = new BubblePreview(controlled, new ShieldShape(_nextStretch));
+					var bubble = ShieldPreview.CreateBubble(controlled, _nextStretch, _nextAnimation);
 					bubble.SetHighlightColour(new float4(_highlightRed, _highlightGreen, _highlightBlue, 1f));
 					bubble.AddLayer(_nextPatchPercent, Universe.GetElapsedTime().Nanoseconds);
 					ShieldPreview.Active = bubble;
@@ -97,8 +108,6 @@ public class KSAEnergyShields
 			}
 		}
 		ImGui.End();
-
-		ShieldPreview.Active?.Draw();
 	}
 
 	[StarMapUnload]
@@ -107,5 +116,6 @@ public class KSAEnergyShields
 		_beamRegistration?.Dispose();
 		_beamRegistration = null;
 		ShieldPreview.Active = null;
+		ShieldSurfacePass.Remove();
 	}
 }

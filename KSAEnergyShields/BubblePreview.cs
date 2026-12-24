@@ -4,12 +4,12 @@ using KSA;
 
 namespace KSAEnergyShields;
 
-internal sealed class BubblePreview(Vehicle craft, ShieldShape shape)
+internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHitAnimation animation)
 {
 	internal const int MaxLayers = 4;
 	internal const double LayerCapacityJoules = 10e6;
 	internal const double LayerPointJoules = 3e6;
-	private const double HitLifetimeSeconds = 1.25;
+	private IShieldHitAnimation _animation = animation;
 	private readonly List<Layer> _layers = [];
 	private float4 _highlightColour = new(0.08f, 0.42f, 1f, 1f);
 
@@ -43,99 +43,76 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape)
 		double3 areaDirection = Shape.EqualAreaDirection(parameter);
 		double absorbed = layer.Reserve.Absorb(epoch, areaDirection, incidentJoules);
 		layer.LastPatchDirection = areaDirection;
-		if (absorbed > 0.0) layer.Hits.Add(areaDirection, absorbed, Stopwatch.GetTimestamp());
+		if (absorbed > 0.0)
+		{
+			long now = Stopwatch.GetTimestamp();
+			layer.Hits.Prune(now, HitLifetimeSeconds);
+			layer.Hits.Add(areaDirection, absorbed, now);
+		}
 		return absorbed;
 	}
 
-	public void Draw()
-	{
-		if (Program.GetMainCamera() is not { } camera || Program.GizmosRenderer is not { } renderer)
-			return;
+	private double HitLifetimeSeconds { get; set; } = Lifetime(animation);
 
+	private static double Lifetime(IShieldHitAnimation effect)
+	{
+		double seconds = effect.LifetimeSeconds;
+		return double.IsFinite(seconds) && seconds > 0.0 ? Math.Min(seconds, 60.0) : 1.25;
+	}
+
+	internal void CollectSurfaces(Camera camera, ShieldSurfacePass.Canvas canvas)
+	{
 		double4x4 pose = Craft.GetMatrixAsmb2Ego(camera);
 		double3 centre = Craft.CenterOfMassAsmb + Craft.MassToGeometryAsmb;
 		double3 centreEgo = centre.Transform(pose);
 		if (!double.IsFinite(centreEgo.X + centreEgo.Y + centreEgo.Z))
 			return;
 
+		double3 axisEgo = Craft.Asmb2Ego * new double3(1, 0, 0);
+		double3 centreInSphere = Shape.StretchX == 1.0 ? centreEgo
+			: centreEgo + axisEgo * (double3.Dot(centreEgo, axisEgo) * (1.0 / Shape.StretchX - 1.0));
+		double cameraRadius = Math.Sqrt(double3.Dot(centreInSphere, centreInSphere));
+		long now = Stopwatch.GetTimestamp();
+
+		// Enclosing layers exit beyond any entry into an inner layer on the same ray.
+		for (int i = _layers.Count - 1; i >= 0; i--)
+			if (Radius(_layers[i]) > cameraRadius) AddShell(_layers[i]);
+		for (int i = 0; i < _layers.Count; i++)
+			if (Radius(_layers[i]) <= cameraRadius) AddShell(_layers[i]);
+
 		foreach (Layer layer in _layers)
 		{
 			double radius = Radius(layer);
-			DrawLayer(layer, radius);
-			layer.Hits.Prune(Stopwatch.GetTimestamp(), HitLifetimeSeconds);
+			layer.Hits.Prune(now, HitLifetimeSeconds);
 			foreach (ShieldHitField.Hit hit in layer.Hits.Hits)
-				DrawHit(hit, radius);
-		}
-
-		void DrawLayer(Layer layer, double radius)
-		{
-			float4 tint = LayerTint(layer);
-			if (Shape.StretchX == 1.0)
-				renderer.DrawSphere(centreEgo, (float)radius, new float4(tint.X, tint.Y, tint.Z, 0.045f));
-
-			doubleQuat eclToAsmb = Craft.Asmb2Ego.Inverse();
-			double3 rightAsmb = eclToAsmb * camera.GetRightEcl();
-			double3 upAsmb = eclToAsmb * camera.GetUpEcl();
-			double3 edgeParameter = Shape.ParameterFromNormal(rightAsmb);
-			double3 edgeEgo = (centre + Shape.SurfacePoint(edgeParameter, radius)).Transform(pose);
-			float2 centreScreen = camera.EgoToScreen(centreEgo, ignoreBehind: true);
-			float2 edgeScreen = camera.EgoToScreen(edgeEgo, ignoreBehind: true);
-			double screenRadius = Math.Sqrt(
-				(edgeScreen.X - centreScreen.X) * (edgeScreen.X - centreScreen.X)
-				+ (edgeScreen.Y - centreScreen.Y) * (edgeScreen.Y - centreScreen.Y));
-			int segments = SegmentCount(screenRadius);
-			float4 edgeColour = new(tint.X, tint.Y, tint.Z, 0.35f);
-
-			DrawRing(rightAsmb, upAsmb);
-			DrawRing(new double3(1, 0, 0), new double3(0, 1, 0));
-			DrawRing(new double3(1, 0, 0), new double3(0, 0, 1));
-			DrawRing(new double3(0, 1, 0), new double3(0, 0, 1));
-
-			void DrawRing(double3 axisA, double3 axisB)
 			{
-				double3 previous = SurfacePoint(axisA, axisB, 0.0);
-				for (int i = 1; i <= segments; i++)
+				double3 parameter = Shape.ParameterFromEqualArea(hit.AreaDirection);
+				double3 pointAsmb = centre + Shape.SurfacePoint(parameter, radius);
+				var frame = new ShieldHitFrame(Craft, layer.Index, pointAsmb, pointAsmb.Transform(pose),
+					Craft.Asmb2Ego * Shape.NormalFromParameter(parameter), radius, hit.EnergyJoules, LayerPointJoules,
+					Stopwatch.GetElapsedTime(hit.AtTicks, now).TotalSeconds, _highlightColour);
+				int first = canvas.Items.Count;
+				try
 				{
-					double angle = Math.Tau * i / segments;
-					double3 next = SurfacePoint(axisA, axisB, angle);
-					renderer.DrawLine(previous, next, edgeColour);
-					previous = next;
+					_animation.Draw(in frame, canvas);
+				}
+				catch (Exception exception)
+				{
+					canvas.Items.RemoveRange(first, canvas.Items.Count - first);
+					Console.WriteLine($"[KSAEnergyShields] Hit animation failed; using the default: {exception}");
+					_animation = new DefaultShieldHitAnimation();
+					HitLifetimeSeconds = Lifetime(_animation);
+					_animation.Draw(in frame, canvas);
 				}
 			}
-
-			double3 SurfacePoint(double3 axisA, double3 axisB, double angle)
-			{
-				double3 normal = axisA * Math.Cos(angle) + axisB * Math.Sin(angle);
-				double3 parameter = Shape.ParameterFromNormal(normal);
-				return (centre + Shape.SurfacePoint(parameter, radius)).Transform(pose);
-			}
 		}
 
-		void DrawHit(ShieldHitField.Hit hit, double radius)
+		void AddShell(Layer layer)
 		{
-			double age = Stopwatch.GetElapsedTime(hit.AtTicks).TotalSeconds;
-			if (age > HitLifetimeSeconds) return;
-
-			double3 parameter = Shape.ParameterFromEqualArea(hit.AreaDirection);
-			double3 pointEgo = (centre + Shape.SurfacePoint(parameter, radius)).Transform(pose);
-			float markerRadius = (float)ShieldHitField.MarkerRadius(radius, hit.EnergyJoules, LayerPointJoules);
-			float alpha = (float)Math.Exp(-age / 0.48);
-			renderer.DrawSphere(pointEgo, markerRadius,
-				new float4(_highlightColour.X, _highlightColour.Y, _highlightColour.Z, alpha));
+			float4 tint = layer.Reserve.RemainingJoules > 0.0 ? _highlightColour : new float4(0.25f, 0.3f, 0.38f, 1f);
+			tint.W = 0.24f;
+			canvas.Items.Add(new ShieldSurfacePass.Surface(centreEgo, Radius(layer), axisEgo, Shape.StretchX, tint, false));
 		}
-
-		float4 LayerTint(Layer layer)
-		{
-			if (layer.Reserve.RemainingJoules > 0.0) return _highlightColour;
-			return new float4(0.25f, 0.3f, 0.38f, 1f);
-		}
-	}
-
-	private static int SegmentCount(double projectedRadius)
-	{
-		if (!double.IsFinite(projectedRadius) || projectedRadius <= 0.0) return 24;
-		double required = Math.PI * Math.Sqrt(projectedRadius / 0.5);
-		return required >= 512.0 ? 512 : Math.Max(24, (int)Math.Ceiling(required));
 	}
 
 	internal sealed class Layer(int index, double patchPercent)

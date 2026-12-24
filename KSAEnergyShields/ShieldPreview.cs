@@ -6,10 +6,48 @@ namespace KSAEnergyShields;
 public readonly record struct PreviewContact(Vehicle Craft, double DistanceMetres, double3 OutwardNormalEcl,
                                              object Token);
 
-/// <summary>The preview-only boundary used by the optional combat adapter.</summary>
 public static class ShieldPreview
 {
+	private static readonly Dictionary<string, Func<Vehicle, IShieldHitAnimation>> Animations = new(StringComparer.Ordinal);
 	internal static BubblePreview? Active { get; set; }
+	internal static IEnumerable<string> AnimationIds => Animations.Keys;
+
+	public static IDisposable RegisterHitAnimation(string id, Func<Vehicle, IShieldHitAnimation> factory)
+	{
+		ArgumentException.ThrowIfNullOrWhiteSpace(id);
+		ArgumentNullException.ThrowIfNull(factory);
+		Animations.Add(id, factory);
+		return new AnimationRegistration(id);
+	}
+
+	internal static BubblePreview CreateBubble(Vehicle craft, double stretch, string? animationId)
+	{
+		var shape = new ShieldShape(stretch);
+		if (animationId is not null && Animations.TryGetValue(animationId, out var factory))
+		{
+			try
+			{
+				return new BubblePreview(craft, shape, factory(craft));
+			}
+			catch (Exception exception)
+			{
+				Console.WriteLine($"[KSAEnergyShields] Could not create '{animationId}'; using the default: {exception}");
+			}
+		}
+		return new BubblePreview(craft, shape, new DefaultShieldHitAnimation());
+	}
+
+	private sealed class AnimationRegistration(string id) : IDisposable
+	{
+		private bool _disposed;
+
+		public void Dispose()
+		{
+			if (_disposed) return;
+			Animations.Remove(id);
+			_disposed = true;
+		}
+	}
 
 	public static IEnumerable<PreviewContact> FindEntries(Vehicle source, double3 originEcl,
 	                                                      double3 unitDirectionEcl, double reachMetres)

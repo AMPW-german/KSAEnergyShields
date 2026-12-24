@@ -33,11 +33,12 @@ internal sealed class ShieldShape
 			return false;
 
 		distance = scaledDistance / scale;
-		normal = Unit(Unstretch(parameter));
+		normal = NormalFromParameter(parameter);
 		return true;
 	}
 
 	internal double3 ParameterFromNormal(double3 normal) => Unit(Stretch(normal));
+	internal double3 NormalFromParameter(double3 parameter) => Unit(Unstretch(parameter));
 
 	internal double3 ParameterFromEqualArea(double3 direction)
 	{

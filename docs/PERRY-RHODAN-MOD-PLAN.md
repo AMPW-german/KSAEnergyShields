@@ -115,17 +115,13 @@ whether contour support needs more information without committing to a full cont
 
 ## Shield rendering
 
-The preview draws spherical layers as world-space gizmo spheres and stretched layers as
-adaptively tessellated world-space contours. Beam contacts use brief highlight markers whose
-radius grows with the merged absorbed energy; their positions use equal-area patch coordinates,
-so they do not stretch into an oval when the field is oval. This preview is not depth-tested.
-Production rendering should use a smooth-shaded surface with analytic normals for spheres and
-ellipsoids and smooth surface normals for contour shields. Choose render detail by projected
-screen size and silhouette error, not a fixed segment count or metres-per-triangle. Use
-shader-driven field tint and Paratron rifts on the surface. Add local subdivision only if actual
-surface displacement needs it. Test from outside, close to the surface and inside, including
-overlapping layers and simultaneous impacts. Render detail must never change collision geometry,
-patch area or which layer absorbs a hit.
+The preview composites analytic spheres and ellipsoids against KSA's resolved scene depth
+before bloom. The same surface is visible from both sides and requires no tessellation.
+For hit visuals, `BubblePreview` owns contact tracking and delegates drawing to an injected
+`IShieldHitAnimation`; later a part template can select that implementation instead of
+deriving another preview class. See the README for the StarMap registration contract.
+Contour shields still need smooth surface normals and detail chosen by projected silhouette
+error. Render detail must never change collision geometry, patch area or which layer absorbs a hit.
 
 ## Weapons: reuse KSArmory where the behavior actually matches
 

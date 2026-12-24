@@ -1,0 +1,216 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Brutal;
+using Brutal.Numerics;
+using Brutal.VulkanApi;
+using Brutal.VulkanApi.Abstractions;
+using Core;
+using HarmonyLib;
+using KSA;
+using KSA.Rendering;
+using RenderCore;
+
+namespace KSAEnergyShields;
+
+internal static class ShieldSurfacePass
+{
+	private const string HarmonyId = "ampw.ksaenergyshields.surface";
+	private const int GroupSize = 8;
+	private static readonly Canvas Surfaces = new();
+	private static Harmony? _harmony;
+	private static ComputePipelineWrapper? _pipeline;
+	private static IRenderImage? _colour, _depth;
+	private static bool _failed;
+
+	internal static void Install()
+	{
+		if (_harmony is not null || _failed) return;
+		try
+		{
+			var target = typeof(SunbloomRenderer).GetMethod(nameof(SunbloomRenderer.Render),
+				[typeof(CommandBuffer), typeof(IViewport), typeof(int)]) ?? throw new MissingMethodException(nameof(SunbloomRenderer.Render));
+			var prefix = typeof(ShieldSurfacePass).GetMethod(nameof(BeforeBloom), BindingFlags.NonPublic | BindingFlags.Static)!;
+			_harmony = new Harmony(HarmonyId);
+			_harmony.Patch(target, prefix: new HarmonyMethod(prefix));
+		}
+		catch (Exception exception)
+		{
+			ReportFailure(exception);
+		}
+	}
+
+	internal static void Remove()
+	{
+		_harmony?.UnpatchAll(HarmonyId);
+		_harmony = null;
+		ReleasePipeline();
+		_failed = false;
+	}
+
+	// Scene colour and resolved depth are available together here, even with the HUD hidden.
+	private static void BeforeBloom(CommandBuffer __0, IViewport __1)
+	{
+		if (_failed || !ReferenceEquals(__1, Program.MainViewport)
+		    || ShieldPreview.Active is not { Craft.IsDisposed: false } bubble) return;
+
+		try
+		{
+			if (Program.GetRenderCamera() is not { } camera || __1.OffscreenTarget is not { } target
+			    || target.ColorImage is not { } colour || target.DepthImage is not { } depth) return;
+			int width = (int)target.Extent.Width, height = (int)target.Extent.Height;
+			if (width <= 0 || height <= 0) return;
+
+			bubble.CollectSurfaces(camera, Surfaces);
+			if (Surfaces.Items.Count == 0) return;
+			EnsurePipeline(colour, depth);
+
+			Span<VkImageMemoryBarrier2> images = stackalloc VkImageMemoryBarrier2[1];
+			BarrierBatch prepare = new(images);
+			prepare.Add(colour, ImageBarrierInfo.Presets.StorageReadWriteC);
+			prepare.SubmitAndFlush(__0);
+
+			try
+			{
+				float4x4 inverseProjection = camera.VPInv.viewProjection;
+				bool dispatched = false;
+				foreach (Surface item in Surfaces.Items)
+				{
+					Tile tile = Bounds(camera, item.Centre, item.Radius * item.Stretch, width, height);
+					if (tile.GroupsX <= 0 || tile.GroupsY <= 0) continue;
+					if (dispatched) StorageBarrier(__0);
+					Push push = new()
+					{
+						InverseProjection = inverseProjection,
+						CentreRadius = new float4((float)item.Centre.X, (float)item.Centre.Y, (float)item.Centre.Z, (float)item.Radius),
+						AxisStretch = new float4((float)item.Axis.X, (float)item.Axis.Y, (float)item.Axis.Z, (float)item.Stretch),
+						Colour = item.Colour,
+						Tile = new float4(tile.X, tile.Y, item.Marker ? 1f : 0f, 0f)
+					};
+					_pipeline!.BindPipeline(__0, __1.ShaderSlot, default, default, push);
+					__0.Dispatch(tile.GroupsX, tile.GroupsY, 1);
+					dispatched = true;
+				}
+			}
+			finally
+			{
+				BarrierBatch restore = new(images);
+				restore.Add(colour, ImageBarrierInfo.Presets.StorageReadFc);
+				restore.SubmitAndFlush(__0);
+			}
+		}
+		catch (Exception exception)
+		{
+			ReportFailure(exception);
+		}
+		finally
+		{
+			Surfaces.Items.Clear();
+		}
+	}
+
+	private static void EnsurePipeline(IRenderImage colour, IRenderImage depth)
+	{
+		if (_pipeline is not null && ReferenceEquals(_colour, colour) && ReferenceEquals(_depth, depth)) return;
+		ReleasePipeline();
+		if (!ModLibrary.TryGet<ShaderReference>("KSAEnergyShieldsSurface", out var shader) || shader is null)
+			throw new InvalidOperationException("KSAEnergyShieldsSurface shader asset not found.");
+		Renderer renderer = Program.GetRenderer();
+		VkPushConstantRange[] ranges =
+		[
+			new() { Size = (ByteSize32)Marshal.SizeOf<Push>(), StageFlags = VkShaderStageFlags.ComputeBit }
+		];
+		var pipeline = new ComputePipelineWrapper([colour], [depth], default, default, shader,
+			default, ranges, renderer.MaxFramesInFlight, renderer, "Energy shields",
+			Program.PointClampedSampler, Program.LinearClampedSampler);
+		if (!pipeline.IsValid)
+		{
+			pipeline.Destroy(renderer.Device);
+			throw new InvalidOperationException("KSA could not build the shield surface pipeline.");
+		}
+		_pipeline = pipeline;
+		_colour = colour;
+		_depth = depth;
+	}
+
+	private static void ReleasePipeline()
+	{
+		if (_pipeline is not { } pipeline) return;
+		var device = Program.GetRenderer().Device;
+		device.WaitIdle();
+		pipeline.Destroy(device);
+		_pipeline = null;
+		_colour = _depth = null;
+	}
+
+	private static void StorageBarrier(CommandBuffer commands)
+	{
+		Span<VkMemoryBarrier2> storage = stackalloc VkMemoryBarrier2[1];
+		BarrierBatch batch = new(storage, default, default);
+		VkMemoryBarrier2 barrier = new()
+		{
+			SrcStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+			SrcAccessMask = VkAccessFlags2.ShaderWriteBit,
+			DstStageMask = VkPipelineStageFlags2.ComputeShaderBit,
+			DstAccessMask = VkAccessFlags2.ShaderReadBit | VkAccessFlags2.ShaderWriteBit
+		};
+		batch.Add(in barrier);
+		batch.SubmitAndFlush(commands);
+	}
+
+	private static Tile Bounds(Camera camera, double3 centre, double radius, int width, int height)
+	{
+		double left = double.PositiveInfinity, top = double.PositiveInfinity;
+		double right = double.NegativeInfinity, bottom = double.NegativeInfinity;
+		for (int i = 0; i < 8; i++)
+		{
+			double3 offset = new((i & 1) == 0 ? -radius : radius, (i & 2) == 0 ? -radius : radius,
+				(i & 4) == 0 ? -radius : radius);
+			double4 clip = camera.EgoToClipDouble(centre + offset);
+			// A box crossing the eye plane cannot be bounded by its projected corners.
+			if (!(clip.W > 0)) return new Tile(0, 0, Groups(width), Groups(height));
+			double x = (clip.X / clip.W * 0.5 + 0.5) * width;
+			double y = (clip.Y / clip.W * 0.5 + 0.5) * height;
+			left = Math.Min(left, x);
+			top = Math.Min(top, y);
+			right = Math.Max(right, x);
+			bottom = Math.Max(bottom, y);
+		}
+
+		int x0 = (int)Math.Clamp(Math.Floor(left) - 1, 0, width);
+		int y0 = (int)Math.Clamp(Math.Floor(top) - 1, 0, height);
+		int x1 = (int)Math.Clamp(Math.Ceiling(right) + 1, 0, width);
+		int y1 = (int)Math.Clamp(Math.Ceiling(bottom) + 1, 0, height);
+		return new Tile(x0, y0, Groups(x1 - x0), Groups(y1 - y0));
+	}
+
+	private static int Groups(int pixels) => (pixels + GroupSize - 1) / GroupSize;
+
+	private static void ReportFailure(Exception exception)
+	{
+		_failed = true;
+		Console.WriteLine($"[KSAEnergyShields] Shield render pass disabled: {exception}");
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	private struct Push
+	{
+		public float4x4 InverseProjection;
+		public float4 CentreRadius, AxisStretch, Colour, Tile;
+	}
+
+	private readonly record struct Tile(int X, int Y, int GroupsX, int GroupsY);
+	internal readonly record struct Surface(double3 Centre, double Radius, double3 Axis, double Stretch, float4 Colour, bool Marker);
+
+	internal sealed class Canvas : IShieldHitCanvas
+	{
+		internal List<Surface> Items { get; } = [];
+
+		public void DrawSphere(double3 positionEgo, double radiusMetres, float4 colour)
+		{
+			if (!(radiusMetres > 0.0) || !double.IsFinite(positionEgo.X + positionEgo.Y + positionEgo.Z + radiusMetres)
+			    || !float.IsFinite(colour.X + colour.Y + colour.Z + colour.W) || colour.W <= 0f) return;
+			colour.W = Math.Min(colour.W, 1f);
+			Items.Add(new Surface(positionEgo, radiusMetres, new double3(1, 0, 0), 1.0, colour, true));
+		}
+	}
+}
