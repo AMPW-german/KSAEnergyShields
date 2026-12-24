@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<IsPackable>false</IsPackable>
+		<KSADir Condition="'$(KSADir)' == '' and '$(KSA_DIR)' != ''">$(KSA_DIR)</KSADir>
+		<KSADir Condition="'$(KSADir)' == ''">C:/Program Files/Kitten Space Agency</KSADir>
+	</PropertyGroup>
+	<ItemGroup>
+		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+		<PackageReference Include="xunit" Version="2.9.2" />
+		<PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
+		<Compile Include="..\KSAEnergyShields\SphereEntry.cs" Link="SphereEntry.cs" />
+		<Compile Include="..\KSAEnergyShields\ShieldShape.cs" Link="ShieldShape.cs" />
+		<Compile Include="..\KSAEnergyShields\ShieldReserve.cs" Link="ShieldReserve.cs" />
+		<Compile Include="..\KSAEnergyShields\ShieldHitField.cs" Link="ShieldHitField.cs" />
+		<Reference Include="Brutal.Numerics" HintPath="$(KSADir)/Brutal.Numerics.dll" />
+		<Reference Include="Brutal.Core" HintPath="$(KSADir)/Brutal.Core.dll" />
+		<Using Include="System" />
+	</ItemGroup>
+</Project>

@@ -1,5 +1,6 @@
 using Brutal.ImGuiApi;
-using HarmonyLib;
+using Brutal.Numerics;
+using KSA;
 using StarMap.API;
 
 namespace KSAEnergyShields;
@@ -7,25 +8,104 @@ namespace KSAEnergyShields;
 [StarMapMod]
 public class KSAEnergyShields
 {
-	private bool _showWelcome = true;
+	private string? _modDirectory;
+	private IDisposable? _beamRegistration;
+	private string _beamStatus = "Checking for KSArmory...";
+	private float _nextPatchPercent = 5f;
+	private float _nextStretch = 1f;
+	private float _highlightRed = 0.08f;
+	private float _highlightGreen = 0.42f;
+	private float _highlightBlue = 1f;
+
+	[StarMapImmediateLoad]
+	public void ImmediateLoad(Mod mod) => _modDirectory = mod.DirectoryPath;
 
 	[StarMapAllModsLoaded]
 	public void AllModsLoaded()
 	{
-		new Harmony("KSAEnergyShields").PatchAll();
+		if (_modDirectory is null || _beamRegistration is not null) return;
+		(_beamRegistration, _beamStatus) = OptionalBeamAdapter.Connect(_modDirectory);
+		Console.WriteLine($"[KSAEnergyShields] {_beamStatus}");
+	}
+
+	[StarMapAfterOnFrame]
+	public void AfterFrame(double currentPlayerTime, double dtPlayer)
+	{
+		if (ShieldPreview.Active is not { } preview) return;
+		if (preview.Craft.IsDisposed)
+			ShieldPreview.Active = null;
+		else
+			preview.Advance(Universe.GetElapsedTime().Nanoseconds);
 	}
 
 	[StarMapAfterGui]
 	public void AfterGui(double dt)
 	{
-		if (!_showWelcome)
-			return;
+		if (ShieldPreview.Active?.Craft.IsDisposed == true)
+			ShieldPreview.Active = null;
 
-		if (ImGui.Begin("Welcome to KSAEnergyShields", ref _showWelcome, ImGuiWindowFlags.NoSavedSettings))
+		Vehicle? controlled = Program.ControlledVehicle;
+		if (ImGui.Begin("Energy Shields Preview"))
 		{
-			ImGui.Text("Hello from KSAEnergyShields!");
-			ImGui.TextDisabled("This window is drawn from [StarMapAfterGui]. Close it to dismiss.");
-			ImGui.End();
+			ImGui.TextDisabled(_beamStatus);
+			if (ImGui.SliderFloat("New layer patch area (%)", ref _nextPatchPercent, 1f, 100f, "%.0f"))
+				_nextPatchPercent = float.IsFinite(_nextPatchPercent) ? Math.Clamp(_nextPatchPercent, 1f, 100f) : 5f;
+			if (ImGui.SliderFloat("Bubble stretch along craft X", ref _nextStretch, 1f, 4f, "%.1fx"))
+			{
+				_nextStretch = float.IsFinite(_nextStretch) ? Math.Clamp(_nextStretch, 1f, 4f) : 1f;
+				ShieldPreview.Active?.SetStretch(_nextStretch);
+			}
+			bool colourChanged = false;
+			colourChanged |= ImGui.SliderFloat("Highlight red", ref _highlightRed, 0f, 1f, "%.2f");
+			colourChanged |= ImGui.SliderFloat("Highlight green", ref _highlightGreen, 0f, 1f, "%.2f");
+			colourChanged |= ImGui.SliderFloat("Highlight blue", ref _highlightBlue, 0f, 1f, "%.2f");
+			_highlightRed = float.IsFinite(_highlightRed) ? Math.Clamp(_highlightRed, 0f, 1f) : 0.08f;
+			_highlightGreen = float.IsFinite(_highlightGreen) ? Math.Clamp(_highlightGreen, 0f, 1f) : 0.42f;
+			_highlightBlue = float.IsFinite(_highlightBlue) ? Math.Clamp(_highlightBlue, 0f, 1f) : 1f;
+			if (colourChanged)
+				ShieldPreview.Active?.SetHighlightColour(new float4(_highlightRed, _highlightGreen, _highlightBlue, 1f));
+			if (ShieldPreview.Active is { } preview)
+			{
+				ImGui.Text($"Attached to {preview.Craft.Id} ({preview.Shape.StretchX:0.0}x along craft X)");
+				for (int i = preview.Layers.Count - 1; i >= 0; i--)
+				{
+					BubblePreview.Layer layer = preview.Layers[i];
+					ShieldReserve reserve = layer.Reserve;
+					ImGui.Text($"Layer {i + 1} ({preview.Radius(layer):0.0} m): {reserve.RemainingJoules / 1e6:0.0} / {reserve.TotalJoules / 1e6:0.0} MJ");
+					double local = layer.LastPatchDirection is { } direction
+						? reserve.LocalRemaining(direction) : reserve.PointJoules;
+					ImGui.TextDisabled($"  Point: {local / 1e6:0.0} / {reserve.PointJoules / 1e6:0.0} MJ ({reserve.PatchPercent:0}% area)");
+				}
+				if (preview.Layers.Count < BubblePreview.MaxLayers && ImGui.Button("Add outer layer"))
+					preview.AddLayer(_nextPatchPercent, Universe.GetElapsedTime().Nanoseconds);
+				if (ImGui.Button("Remove bubble"))
+					ShieldPreview.Active = null;
+			}
+			else if (controlled is { IsDisposed: false })
+			{
+				if (ImGui.Button("Spawn bubble on controlled craft"))
+				{
+					var bubble = new BubblePreview(controlled, new ShieldShape(_nextStretch));
+					bubble.SetHighlightColour(new float4(_highlightRed, _highlightGreen, _highlightBlue, 1f));
+					bubble.AddLayer(_nextPatchPercent, Universe.GetElapsedTime().Nanoseconds);
+					ShieldPreview.Active = bubble;
+				}
+			}
+			else
+			{
+				ImGui.TextDisabled("Enter flight and take control of a craft.");
+			}
 		}
+		ImGui.End();
+
+		ShieldPreview.Active?.Draw();
+	}
+
+	[StarMapUnload]
+	public void Unload()
+	{
+		_beamRegistration?.Dispose();
+		_beamRegistration = null;
+		ShieldPreview.Active = null;
 	}
 }

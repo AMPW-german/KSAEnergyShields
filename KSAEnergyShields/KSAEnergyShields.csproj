@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<IncludeHarmony>false</IncludeHarmony>
+	</PropertyGroup>
 	<Import Project="..\tooling\msbuild\KsaMod.props" />
 
 	<PropertyGroup>
@@ -8,9 +11,15 @@
 
 		<Company>AMPW</Company>
 		<Authors>AMPW</Authors>
-		<Description>A Kitten Space Agency mod.</Description>
+		<Description>A Kitten Space Agency energy shield mod.</Description>
 		<Copyright>MIT</Copyright>
+		<OutputPath>bin\$(Configuration)\WithKSArmory\</OutputPath>
+		<BeamAdapterProject>$(MSBuildThisFileDirectory)..\integrations\KSArmory\KSAEnergyShields.BeamAdapter.csproj</BeamAdapterProject>
 	</PropertyGroup>
+
+	<ItemGroup>
+		<StarMapModDependency Include="KSArmory" Optional="true" ImportedAssemblies="KSArmory" />
+	</ItemGroup>
 
 	<Import Project="..\tooling\msbuild\KsaMod.targets" />
 </Project>

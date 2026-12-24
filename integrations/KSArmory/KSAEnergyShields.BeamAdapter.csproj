@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<IncludeHarmony>false</IncludeHarmony>
+		<IncludeStarMapApi>false</IncludeStarMapApi>
+		<SkipModPackaging>true</SkipModPackaging>
+	</PropertyGroup>
+	<Import Project="..\..\tooling\msbuild\KsaMod.props" />
+	<ItemGroup>
+	  <ProjectReference Include="..\..\KSAEnergyShields\KSAEnergyShields.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<Reference Include="KSArmory" HintPath="$(KSAModsDir)/KSArmory/KSArmory.dll" Private="False" />
+	</ItemGroup>
+
+	<Import Project="..\..\tooling\msbuild\KsaMod.targets" />
+
+	<Target Name="CopyBeamAdapterToModOutput" AfterTargets="Build">
+		<ItemGroup>
+			<_BeamAdapterDestination Include="$(MSBuildThisFileDirectory)..\..\KSAEnergyShields\bin\$(Configuration)\WithKSArmory\" />
+			<_BeamAdapterDestination Include="$(MSBuildThisFileDirectory)..\..\Release\KSAEnergyShields\" />
+			<_BeamAdapterDestination Include="$(KSAModsDir)KSAEnergyShields\" Condition="'$(CI)' != 'true' and '$(CopyToLocalMods)' != 'false' and '$(KSAModsDir)' != '' and Exists('$(KSAModsDir)')" />
+		</ItemGroup>
+		<Copy SourceFiles="@(_BeamAdapterDestination->'$(TargetPath)')" DestinationFiles="@(_BeamAdapterDestination->'%(FullPath)$(TargetFileName)')" />
+	</Target>
+</Project>
