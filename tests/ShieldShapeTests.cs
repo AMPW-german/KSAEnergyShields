@@ -8,8 +8,8 @@ public sealed class ShieldShapeTests
 	[Fact]
 	public void OvalCanInterceptBeforeAnObstacleThatHidesTheSphere()
 	{
-		var sphere = new ShieldShape(1);
-		var oval = new ShieldShape(2);
+		var sphere = new ShieldShape(new double3(1, 1, 1));
+		var oval = new ShieldShape(new double3(2, 1, 1));
 		double3 origin = new(-20, 0, 0);
 		double3 along = new(1, 0, 0);
 
@@ -23,7 +23,7 @@ public sealed class ShieldShapeTests
 	[Fact]
 	public void OffAxisOvalHitHasTheCorrectNormalAndMarkerPosition()
 	{
-		var oval = new ShieldShape(2);
+		var oval = new ShieldShape(new double3(2, 1, 1));
 		double3 origin = new(6, -20, 0);
 		double3 along = new(0, 1, 0);
 
@@ -38,7 +38,7 @@ public sealed class ShieldShapeTests
 	[Fact]
 	public void NestedOvalStillReportsAnInnerEntryWhenTheRayStartsBetweenLayers()
 	{
-		var oval = new ShieldShape(3);
+		var oval = new ShieldShape(new double3(3, 1, 1));
 		double3 origin = new(-14, 0, 0);
 		double3 along = new(1, 0, 0);
 
@@ -53,7 +53,7 @@ public sealed class ShieldShapeTests
 	[InlineData(4, 0.8)]
 	public void PatchCoordinatesPreserveTheSurfaceAreaOfAnAxialBand(double stretch, double x)
 	{
-		var shape = new ShieldShape(stretch);
+		var shape = new ShieldShape(new double3(stretch, 1, 1));
 		double3 mapped = shape.EqualAreaDirection(new double3(x, Math.Sqrt(1 - x * x), 0));
 
 		Assert.Equal(BandArea(x, stretch) / BandArea(1.0, stretch), mapped.X, 7);
@@ -66,13 +66,59 @@ public sealed class ShieldShapeTests
 	[InlineData(4, 0.91)]
 	public void EqualAreaDirectionMapsBackToTheSameSurfacePoint(double stretch, double x)
 	{
-		var shape = new ShieldShape(stretch);
+		var shape = new ShieldShape(new double3(stretch, 1, 1));
 		double3 parameter = new(x, Math.Sqrt(1 - x * x), 0);
 
 		double3 mapped = shape.ParameterFromEqualArea(shape.EqualAreaDirection(parameter));
 
 		Assert.Equal(parameter.X, mapped.X, 11);
 		Assert.Equal(parameter.Y, mapped.Y, 11);
+	}
+
+	[Theory]
+	[InlineData(2.1, 0.8, 1.4, 0.37, 1.23)]
+	[InlineData(0.7, 1.8, 2.4, -0.42, 4.1)]
+	public void TriaxialPatchCoordinatesFollowAxialAndAzimuthalSurfaceArea(
+		double stretchX, double stretchY, double stretchZ, double x, double azimuth)
+	{
+		var shape = new ShieldShape(new double3(stretchX, stretchY, stretchZ));
+		double radial = Math.Sqrt(1 - x * x);
+		double3 parameter = new(x, radial * Math.Cos(azimuth), radial * Math.Sin(azimuth));
+
+		double3 mapped = shape.EqualAreaDirection(parameter);
+		double expectedX = 2.0 * AxialAreaFraction(x, stretchX, stretchY, stretchZ) - 1.0;
+		double expectedAzimuth = AzimuthAreaFraction(x, azimuth, stretchX, stretchY, stretchZ);
+
+		Assert.Equal(expectedX, mapped.X, 4);
+		Assert.Equal(expectedAzimuth, AzimuthFraction(mapped.Y, mapped.Z), 4);
+		Assert.Equal(1, double3.Dot(mapped, mapped), 12);
+	}
+
+	[Theory]
+	[InlineData(2.1, 0.8, 1.4, 0.37, 1.23)]
+	[InlineData(0.7, 1.8, 2.4, -0.42, 4.1)]
+	public void TriaxialEqualAreaMappingRoundTrips(
+		double stretchX, double stretchY, double stretchZ, double x, double azimuth)
+	{
+		var shape = new ShieldShape(new double3(stretchX, stretchY, stretchZ));
+		double radial = Math.Sqrt(1 - x * x);
+		double3 parameter = new(x, radial * Math.Cos(azimuth), radial * Math.Sin(azimuth));
+
+		double3 mapped = shape.ParameterFromEqualArea(shape.EqualAreaDirection(parameter));
+
+		Assert.Equal(parameter.X, mapped.X, 10);
+		Assert.Equal(parameter.Y, mapped.Y, 10);
+		Assert.Equal(parameter.Z, mapped.Z, 10);
+	}
+
+	[Fact]
+	public void EqualAreaMappingIsIdentityForUniformScaling()
+	{
+		var shape = new ShieldShape(new double3(2.0, 2.0, 2.0));
+		double3 direction = new(0.3, -0.4, Math.Sqrt(0.75));
+
+		Assert.Equal(direction, shape.EqualAreaDirection(direction));
+		Assert.Equal(direction, shape.ParameterFromEqualArea(direction));
 	}
 
 	private static double BandArea(double x, double stretch)
@@ -88,5 +134,57 @@ public sealed class ShieldShapeTests
 			area += radius * Math.Sqrt(stretch * stretch + axialSlope * axialSlope);
 		}
 		return area * x / slices;
+	}
+
+	private static double AxialAreaFraction(double x, double stretchX, double stretchY, double stretchZ)
+		=> IntegrateArea(-1.0, x, stretchX, stretchY, stretchZ)
+		   / IntegrateArea(-1.0, 1.0, stretchX, stretchY, stretchZ);
+
+	private static double AzimuthAreaFraction(double x, double azimuth, double stretchX, double stretchY, double stretchZ)
+		=> IntegrateAzimuth(0.0, azimuth, x, stretchX, stretchY, stretchZ)
+		   / IntegrateAzimuth(0.0, 2.0 * Math.PI, x, stretchX, stretchY, stretchZ);
+
+	private static double IntegrateArea(double x0, double x1, double stretchX, double stretchY, double stretchZ)
+	{
+		const int xSlices = 384;
+		const int azimuthSlices = 192;
+		double xStep = (x1 - x0) / xSlices;
+		double azimuthStep = 2.0 * Math.PI / azimuthSlices;
+		double area = 0.0;
+		for (int i = 0; i < xSlices; i++)
+		{
+			double x = x0 + (i + 0.5) * xStep;
+			for (int j = 0; j < azimuthSlices; j++)
+			{
+				double azimuth = (j + 0.5) * azimuthStep;
+				area += SurfaceDensity(x, azimuth, stretchX, stretchY, stretchZ);
+			}
+		}
+		return area * xStep * azimuthStep;
+	}
+
+	private static double IntegrateAzimuth(
+		double phi0, double phi1, double x, double stretchX, double stretchY, double stretchZ)
+	{
+		const int slices = 4096;
+		double step = (phi1 - phi0) / slices;
+		double area = 0.0;
+		for (int i = 0; i < slices; i++)
+			area += SurfaceDensity(x, phi0 + (i + 0.5) * step, stretchX, stretchY, stretchZ);
+		return area * step;
+	}
+
+	private static double SurfaceDensity(double x, double azimuth, double stretchX, double stretchY, double stretchZ)
+	{
+		double radialSquared = 1.0 - x * x;
+		double sin = Math.Sin(azimuth), cos = Math.Cos(azimuth);
+		double xx = stretchX * stretchX, yy = stretchY * stretchY, zz = stretchZ * stretchZ;
+		return Math.Sqrt(yy * zz * x * x + xx * radialSquared * (zz * cos * cos + yy * sin * sin));
+	}
+
+	private static double AzimuthFraction(double y, double z)
+	{
+		double fraction = Math.Atan2(z, y) / (2.0 * Math.PI);
+		return fraction < 0.0 ? fraction + 1.0 : fraction;
 	}
 }

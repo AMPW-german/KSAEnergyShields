@@ -12,13 +12,16 @@ public class KSAEnergyShields
 	private IDisposable? _beamRegistration;
 	private string _beamStatus = "Checking for KSArmory...";
 	private float _nextPatchPercent = 5f;
-	private float _nextStretch = 1f;
-	private string? _nextAnimation;
+	private float _stretchX = 1f;
+	private float _stretchY = 1f;
+	private float _stretchZ = 1f;
+    private string? _nextAnimation;
 	private float _highlightRed = 0.08f;
 	private float _highlightGreen = 0.42f;
 	private float _highlightBlue = 1f;
+	private float _highlightAlpha = 1f;
 
-	[StarMapImmediateLoad]
+    [StarMapImmediateLoad]
 	public void ImmediateLoad(Mod mod) => _modDirectory = mod.DirectoryPath;
 
 	[StarMapAllModsLoaded]
@@ -61,20 +64,26 @@ public class KSAEnergyShields
 			}
 			if (ImGui.SliderFloat("New layer patch area (%)", ref _nextPatchPercent, 1f, 100f, "%.0f"))
 				_nextPatchPercent = float.IsFinite(_nextPatchPercent) ? Math.Clamp(_nextPatchPercent, 1f, 100f) : 5f;
-			if (ImGui.SliderFloat("Bubble stretch along craft X", ref _nextStretch, 1f, 4f, "%.1fx"))
+
+            bool stretchChanged = false;
+			stretchChanged |= ImGui.SliderFloat("Bubble stretch along craft X", ref _stretchX, 1f, 4f, "%.1fx");
+            stretchChanged |= ImGui.SliderFloat("Bubble stretch along craft Y", ref _stretchY, 1f, 4f, "%.1fx");
+            stretchChanged |= ImGui.SliderFloat("Bubble stretch along craft Z", ref _stretchZ, 1f, 4f, "%.1fx");
+			if (stretchChanged)
 			{
-				_nextStretch = float.IsFinite(_nextStretch) ? Math.Clamp(_nextStretch, 1f, 4f) : 1f;
-				ShieldPreview.Active?.SetStretch(_nextStretch);
-			}
+				ShieldPreview.Active?.SetStretch(new double3(_stretchX, _stretchY, _stretchZ));
+            }
+
 			bool colourChanged = false;
 			colourChanged |= ImGui.SliderFloat("Highlight red", ref _highlightRed, 0f, 1f, "%.2f");
 			colourChanged |= ImGui.SliderFloat("Highlight green", ref _highlightGreen, 0f, 1f, "%.2f");
 			colourChanged |= ImGui.SliderFloat("Highlight blue", ref _highlightBlue, 0f, 1f, "%.2f");
-			_highlightRed = float.IsFinite(_highlightRed) ? Math.Clamp(_highlightRed, 0f, 1f) : 0.08f;
+            colourChanged |= ImGui.SliderFloat("Highlight alpha", ref _highlightAlpha, 0f, 1f, "%.2f");
+            _highlightRed = float.IsFinite(_highlightRed) ? Math.Clamp(_highlightRed, 0f, 1f) : 0.08f;
 			_highlightGreen = float.IsFinite(_highlightGreen) ? Math.Clamp(_highlightGreen, 0f, 1f) : 0.42f;
 			_highlightBlue = float.IsFinite(_highlightBlue) ? Math.Clamp(_highlightBlue, 0f, 1f) : 1f;
 			if (colourChanged)
-				ShieldPreview.Active?.SetHighlightColour(new float4(_highlightRed, _highlightGreen, _highlightBlue, 1f));
+				ShieldPreview.Active?.SetHighlightColour(new float4(_highlightRed, _highlightGreen, _highlightBlue, _highlightAlpha));
 			if (ShieldPreview.Active is { } preview)
 			{
 				ImGui.Text($"Attached to {preview.Craft.Id} ({preview.Shape.StretchX:0.0}x along craft X)");
@@ -96,7 +105,7 @@ public class KSAEnergyShields
 			{
 				if (ImGui.Button("Spawn bubble on controlled craft"))
 				{
-					var bubble = ShieldPreview.CreateBubble(controlled, _nextStretch, _nextAnimation);
+					var bubble = ShieldPreview.CreateBubble(controlled, new double3(_stretchX, _stretchY, _stretchZ), _nextAnimation);
 					bubble.SetHighlightColour(new float4(_highlightRed, _highlightGreen, _highlightBlue, 1f));
 					bubble.AddLayer(_nextPatchPercent, Universe.GetElapsedTime().Nanoseconds);
 					ShieldPreview.Active = bubble;

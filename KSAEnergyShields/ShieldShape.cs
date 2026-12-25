@@ -4,21 +4,38 @@ namespace KSAEnergyShields;
 
 internal sealed class ShieldShape
 {
-	private readonly double _eccentricity;
-	private readonly double _poleArea;
+	private const int AxialSteps = 1024;
+	private const int AzimuthSteps = 256;
+	private static readonly double[] AzimuthCosSquared = CreateAzimuthSquares(cosine: true);
+	private static readonly double[] AzimuthSinSquared = CreateAzimuthSquares(cosine: false);
+	private readonly double[] _axialCdf;
+	private readonly double[] _axialDensity;
+	private readonly double[] _azimuthCdf;
 
-	internal ShieldShape(double stretchX)
+	internal ShieldShape(double3 stretch)
 	{
-		StretchX = stretchX;
-		_eccentricity = Math.Sqrt(1.0 - 1.0 / (stretchX * stretchX));
-		_poleArea = AxialArea(1.0);
+		StretchX = stretch.X;
+		StretchY = stretch.Y;
+		StretchZ = stretch.Z;
+		if (stretch.X == stretch.Y && stretch.Y == stretch.Z)
+		{
+			_axialCdf = [];
+			_axialDensity = [];
+			_azimuthCdf = [];
+		}
+		else
+		{
+			(_axialCdf, _axialDensity, _azimuthCdf) = BuildAreaTables();
+		}
 	}
 
 	internal double StretchX { get; }
+	internal double StretchY { get; }
+	internal double StretchZ { get; }
 
-	internal double3 Stretch(double3 point) => new(point.X * StretchX, point.Y, point.Z);
+	internal double3 Stretch(double3 point) => new(point.X * StretchX, point.Y * StretchY, point.Z * StretchZ);
 	internal double3 SurfacePoint(double3 parameter, double radius) => Stretch(parameter * radius);
-	private double3 Unstretch(double3 point) => new(point.X / StretchX, point.Y, point.Z);
+	internal double3 Unstretch(double3 point) => new(point.X / StretchX, point.Y / StretchY, point.Z / StretchZ);
 
 	internal bool TryEntry(double3 fromCentre, double3 unitDirection, double radius, double reach,
 	                       out double distance, out double3 normal)
@@ -42,44 +59,199 @@ internal sealed class ShieldShape
 
 	internal double3 ParameterFromEqualArea(double3 direction)
 	{
-		if (StretchX == 1.0) return direction;
+		if (_axialCdf.Length == 0) return direction;
+		double equalAreaX = Math.Clamp(direction.X, -1.0, 1.0);
 		if (direction.Y == 0.0 && direction.Z == 0.0)
 			return new double3(Math.CopySign(1.0, direction.X), 0, 0);
 
-		double target = Math.Clamp(direction.X, -1.0, 1.0) * _poleArea;
-		double lo = -1.0, hi = 1.0;
-		for (int i = 0; i < 52; i++)
-		{
-			double mid = (lo + hi) * 0.5;
-			if (AxialArea(mid) < target) lo = mid;
-			else hi = mid;
-		}
-
-		double x = (lo + hi) * 0.5;
-		double transverse = Math.Sqrt(direction.Y * direction.Y + direction.Z * direction.Z);
-		double radial = Math.Sqrt(1.0 - x * x);
-		return new double3(x, direction.Y * radial / transverse, direction.Z * radial / transverse);
+		double x = InvertAxialCdf((equalAreaX + 1.0) * 0.5);
+		double azimuthFraction = AzimuthFraction(direction.Y, direction.Z);
+		double azimuth = InvertAzimuthCdf(x, azimuthFraction);
+		double radial = Math.Sqrt(Math.Max(0.0, 1.0 - x * x));
+		return new double3(x, radial * Math.Cos(azimuth), radial * Math.Sin(azimuth));
 	}
 
 	internal double3 EqualAreaDirection(double3 parameter)
 	{
-		if (StretchX == 1.0) return parameter;
+		if (_axialCdf.Length == 0) return parameter;
 		double transverseSquared = parameter.Y * parameter.Y + parameter.Z * parameter.Z;
 		if (transverseSquared == 0.0) return new double3(Math.CopySign(1.0, parameter.X), 0, 0);
 
-		// Preserve azimuth; remap axial latitude by the fraction of surface between axial bands.
-		double x = Math.Clamp(AxialArea(Math.Clamp(parameter.X, -1.0, 1.0)) / _poleArea, -1.0, 1.0);
-		double transverseScale = Math.Sqrt((1.0 - x * x) / transverseSquared);
-		return new double3(x, parameter.Y * transverseScale, parameter.Z * transverseScale);
+		double x = Math.Clamp(parameter.X, -1.0, 1.0);
+		double equalAreaX = 2.0 * AxialCdfAt(x) - 1.0;
+		double azimuthFraction = AzimuthCdfAt(x, AzimuthFraction(parameter.Y, parameter.Z));
+		double azimuth = azimuthFraction * (2.0 * Math.PI);
+		double radial = Math.Sqrt(Math.Max(0.0, 1.0 - equalAreaX * equalAreaX));
+		return new double3(equalAreaX, radial * Math.Cos(azimuth), radial * Math.Sin(azimuth));
 	}
 
-	private double AxialArea(double x)
+	private (double[] Axial, double[] Density, double[] Azimuth) BuildAreaTables()
 	{
-		if (_eccentricity == 0.0) return x;
-		double eX = _eccentricity * x;
-		return 0.5 * (x * Math.Sqrt(1.0 - eX * eX) + Math.Asin(eX) / _eccentricity);
+		double[] axialDensity = new double[AxialSteps + 1];
+		double[] azimuthCdf = new double[(AxialSteps + 1) * (AzimuthSteps + 1)];
+		double azimuthStep = 2.0 * Math.PI / AzimuthSteps;
+
+		for (int i = 0; i <= AxialSteps; i++)
+		{
+			double x = -1.0 + 2.0 * i / AxialSteps;
+			int offset = i * (AzimuthSteps + 1);
+			double previousDensity = AreaDensity(x, 0);
+			double rowArea = 0.0;
+			for (int j = 1; j <= AzimuthSteps; j++)
+			{
+				double density = AreaDensity(x, j);
+				rowArea += (previousDensity + density) * (0.5 * azimuthStep);
+				azimuthCdf[offset + j] = rowArea;
+				previousDensity = density;
+			}
+
+			axialDensity[i] = rowArea;
+			for (int j = 1; j <= AzimuthSteps; j++)
+				azimuthCdf[offset + j] /= rowArea;
+		}
+
+		double[] axialCdf = new double[AxialSteps + 1];
+		double axialStep = 2.0 / AxialSteps;
+		for (int i = 1; i <= AxialSteps; i++)
+		{
+			double midpointDensity = IntegratedAzimuthDensity(-1.0 + (i - 0.5) * axialStep);
+			axialCdf[i] = axialCdf[i - 1]
+			              + (axialDensity[i - 1] + 4.0 * midpointDensity + axialDensity[i]) * (axialStep / 6.0);
+		}
+		double totalArea = axialCdf[AxialSteps];
+		for (int i = 1; i <= AxialSteps; i++)
+			axialCdf[i] /= totalArea;
+		for (int i = 0; i <= AxialSteps; i++)
+			axialDensity[i] /= totalArea;
+
+		return (axialCdf, axialDensity, azimuthCdf);
 	}
 
+	private double IntegratedAzimuthDensity(double x)
+	{
+		double azimuthStep = 2.0 * Math.PI / AzimuthSteps;
+		double previousDensity = AreaDensity(x, 0);
+		double area = 0.0;
+		for (int j = 1; j <= AzimuthSteps; j++)
+		{
+			double density = AreaDensity(x, j);
+			area += (previousDensity + density) * (0.5 * azimuthStep);
+			previousDensity = density;
+		}
+		return area;
+	}
+
+	private double AreaDensity(double x, int azimuthIndex)
+	{
+		double radialSquared = 1.0 - x * x;
+		double xx = StretchX * StretchX, yy = StretchY * StretchY, zz = StretchZ * StretchZ;
+		return Math.Sqrt(yy * zz * x * x
+		                 + xx * radialSquared * (zz * AzimuthCosSquared[azimuthIndex]
+		                                         + yy * AzimuthSinSquared[azimuthIndex]));
+	}
+
+	private static double[] CreateAzimuthSquares(bool cosine)
+	{
+		double[] squares = new double[AzimuthSteps + 1];
+		for (int i = 0; i <= AzimuthSteps; i++)
+		{
+			double angle = 2.0 * Math.PI * i / AzimuthSteps;
+			double value = cosine ? Math.Cos(angle) : Math.Sin(angle);
+			squares[i] = value * value;
+		}
+		return squares;
+	}
+
+	private double AxialCdfAt(double x)
+	{
+		double position = (x + 1.0) * 0.5 * AxialSteps;
+		int lower = Math.Min((int)position, AxialSteps - 1);
+		double fraction = position - lower;
+		double fractionSquared = fraction * fraction;
+		double fractionCubed = fractionSquared * fraction;
+		double h00 = 2.0 * fractionCubed - 3.0 * fractionSquared + 1.0;
+		double h10 = fractionCubed - 2.0 * fractionSquared + fraction;
+		double h01 = -2.0 * fractionCubed + 3.0 * fractionSquared;
+		double h11 = fractionCubed - fractionSquared;
+		double step = 2.0 / AxialSteps;
+		double cdf0 = _axialCdf[lower], cdf1 = _axialCdf[lower + 1];
+		double secant = (cdf1 - cdf0) / step;
+		double slope0 = _axialDensity[lower], slope1 = _axialDensity[lower + 1];
+		double alpha = slope0 / secant, beta = slope1 / secant;
+		double magnitude = alpha * alpha + beta * beta;
+		if (magnitude > 9.0)
+		{
+			double scale = 3.0 / Math.Sqrt(magnitude);
+			slope0 = scale * alpha * secant;
+			slope1 = scale * beta * secant;
+		}
+		return h00 * cdf0 + h10 * step * slope0 + h01 * cdf1 + h11 * step * slope1;
+	}
+
+	private double InvertAxialCdf(double target)
+	{
+		int lower = FindLowerIndex(_axialCdf, target);
+		double lo = 0.0, hi = 1.0;
+		for (int i = 0; i < 32; i++)
+		{
+			double fraction = (lo + hi) * 0.5;
+			double x = -1.0 + 2.0 * (lower + fraction) / AxialSteps;
+			if (AxialCdfAt(x) < target) lo = fraction;
+			else hi = fraction;
+		}
+		return -1.0 + 2.0 * (lower + (lo + hi) * 0.5) / AxialSteps;
+	}
+
+	private double AzimuthCdfAt(double x, double azimuthFraction)
+	{
+		double position = (x + 1.0) * 0.5 * AxialSteps;
+		int lower = Math.Min((int)position, AxialSteps - 1);
+		double fraction = position - lower;
+		int rowA = lower * (AzimuthSteps + 1);
+		int rowB = rowA + AzimuthSteps + 1;
+		double azimuthPosition = azimuthFraction * AzimuthSteps;
+		int azimuthIndex = Math.Min((int)azimuthPosition, AzimuthSteps - 1);
+		double azimuthBlend = azimuthPosition - azimuthIndex;
+		double cdfA = Lerp(_azimuthCdf[rowA + azimuthIndex], _azimuthCdf[rowA + azimuthIndex + 1], azimuthBlend);
+		double cdfB = Lerp(_azimuthCdf[rowB + azimuthIndex], _azimuthCdf[rowB + azimuthIndex + 1], azimuthBlend);
+		return Lerp(cdfA, cdfB, fraction);
+	}
+
+	private double InvertAzimuthCdf(double x, double target)
+	{
+		int lower = 0, upper = AzimuthSteps;
+		while (upper - lower > 1)
+		{
+			int middle = (lower + upper) / 2;
+			if (AzimuthCdfAt(x, (double)middle / AzimuthSteps) < target) lower = middle;
+			else upper = middle;
+		}
+
+		double cdfLower = AzimuthCdfAt(x, (double)lower / AzimuthSteps);
+		double cdfUpper = AzimuthCdfAt(x, (double)upper / AzimuthSteps);
+		double fraction = (target - cdfLower) / (cdfUpper - cdfLower);
+		return (lower + fraction) * (2.0 * Math.PI / AzimuthSteps);
+	}
+
+	private static double AzimuthFraction(double y, double z)
+	{
+		double azimuth = Math.Atan2(z, y) / (2.0 * Math.PI);
+		return azimuth < 0.0 ? azimuth + 1.0 : azimuth;
+	}
+
+	private static int FindLowerIndex(double[] cdf, double target)
+	{
+		int lower = 0, upper = cdf.Length - 1;
+		while (upper - lower > 1)
+		{
+			int middle = (lower + upper) / 2;
+			if (cdf[middle] < target) lower = middle;
+			else upper = middle;
+		}
+		return lower;
+	}
+
+	private static double Lerp(double a, double b, double fraction) => a + (b - a) * fraction;
 	private static double Length(double3 vector) => Math.Sqrt(double3.Dot(vector, vector));
 	private static double3 Unit(double3 vector) => vector / Length(vector);
 }

@@ -108,7 +108,8 @@ not the laser-designator control.
    Use the highlight RGB sliders to change its color.
 
 The preview supports up to four nested layers on one craft. A stack shares one shape
-(sphere or an oval stretched along craft X), so its layers stay nested as the craft rotates.
+(a sphere or an ellipsoid with independent stretches along craft X, Y and Z), so its layers
+stay nested as the craft rotates.
 Point patches represent the same fraction of actual surface area on either shape. Each new layer has
 10 MJ total capacity and 3 MJ around a contact, within the selected **New layer patch area**
 (1–100% of its surface). The readout shows the point reserve at each layer's most recent

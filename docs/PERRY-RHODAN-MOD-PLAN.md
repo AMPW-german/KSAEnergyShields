@@ -82,8 +82,8 @@ suitable shared KSA or mod resource interface is verified.
 
 Use **query-only shield colliders** if they help with geometric intersection, but keep them
 behind the Energy Shields defense interface. The preview intersects sphere and
-axially stretched ellipsoid envelopes analytically. Map surface directions into an equal-area
-sphere before sampling point capacity, so patch percentages apply to the oval's actual
+triaxially stretched ellipsoid envelopes analytically. Map surface directions into an equal-area
+sphere before sampling point capacity, so patch percentages apply to the ellipsoid's actual
 surface area. Neighborhoods use that map, not exact ellipsoid geodesic distance. Later,
 use an accelerated surface query for a contour
 shield: a closed envelope close to the outer hull, with enough clearance to avoid coincident
@@ -189,8 +189,8 @@ was confirmed working in game by the user with no combat adapter installed. Keep
 diagnostic for attachment, removal, and craft disposal.
 
 **First combat slice:** The user confirmed damaging optical beam interception and the
-layered preview in game. The preview supports up to four spherical or axially stretched oval
-layers, each with a 10 MJ total reserve and a 3 MJ point reserve. Shared equal-area samples
+layered preview in game. The preview supports up to four spherical or triaxially stretched
+ellipsoid layers, each with a 10 MJ total reserve and a 3 MJ point reserve. Shared equal-area samples
 track approximate patch overlap in craft space. Use the smoke test in the README to check
 oval contacts, local overflow and recovery in game. These are preview values and controls,
 not generator part definitions; non-beam damage is still pending.

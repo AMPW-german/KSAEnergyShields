@@ -17,7 +17,7 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 	internal ShieldShape Shape { get; private set; } = shape;
 	internal IReadOnlyList<Layer> Layers => _layers;
 
-	internal void SetStretch(double stretchX) => Shape = new ShieldShape(stretchX);
+	internal void SetStretch(double3 stretch) => Shape = new ShieldShape(stretch);
 	internal void SetHighlightColour(float4 colour) => _highlightColour = colour;
 
 	internal void AddLayer(double patchPercent, Int128 epoch)
@@ -68,9 +68,11 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 		if (!double.IsFinite(centreEgo.X + centreEgo.Y + centreEgo.Z))
 			return;
 
-		double3 axisEgo = Craft.Asmb2Ego * new double3(1, 0, 0);
-		double3 centreInSphere = Shape.StretchX == 1.0 ? centreEgo
-			: centreEgo + axisEgo * (double3.Dot(centreEgo, axisEgo) * (1.0 / Shape.StretchX - 1.0));
+		doubleQuat egoToAsmb = Craft.Asmb2Ego.Inverse();
+		double3 centreInSphere = Craft.Asmb2Ego * Shape.Unstretch(egoToAsmb * centreEgo);
+		double3 axisX = Craft.Asmb2Ego * new double3(1, 0, 0);
+		double3 axisY = Craft.Asmb2Ego * new double3(0, 1, 0);
+		double3 axisZ = Craft.Asmb2Ego * new double3(0, 0, 1);
 		double cameraRadius = Math.Sqrt(double3.Dot(centreInSphere, centreInSphere));
 		long now = Stopwatch.GetTimestamp();
 
@@ -111,7 +113,8 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 		{
 			float4 tint = layer.Reserve.RemainingJoules > 0.0 ? _highlightColour : new float4(0.25f, 0.3f, 0.38f, 1f);
 			tint.W = 0.24f;
-			canvas.Items.Add(new ShieldSurfacePass.Surface(centreEgo, Radius(layer), axisEgo, Shape.StretchX, tint, false));
+			canvas.Items.Add(new ShieldSurfacePass.Surface(centreEgo, Radius(layer), axisX, axisY, axisZ,
+				new double3(Shape.StretchX, Shape.StretchY, Shape.StretchZ), tint, false));
 		}
 	}
 

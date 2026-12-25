@@ -20,7 +20,7 @@ public static class ShieldPreview
 		return new AnimationRegistration(id);
 	}
 
-	internal static BubblePreview CreateBubble(Vehicle craft, double stretch, string? animationId)
+	internal static BubblePreview CreateBubble(Vehicle craft, double3 stretch, string? animationId)
 	{
 		var shape = new ShieldShape(stretch);
 		if (animationId is not null && Animations.TryGetValue(animationId, out var factory))

@@ -75,16 +75,18 @@ internal static class ShieldSurfacePass
 				bool dispatched = false;
 				foreach (Surface item in Surfaces.Items)
 				{
-					Tile tile = Bounds(camera, item.Centre, item.Radius * item.Stretch, width, height);
+					Tile tile = Bounds(camera, item.Centre, item.Radius * item.MaximumStretch, width, height);
 					if (tile.GroupsX <= 0 || tile.GroupsY <= 0) continue;
 					if (dispatched) StorageBarrier(__0);
+					float4 shapeTransform = ShapeTransform(item, out float xz, out float yz);
 					Push push = new()
 					{
 						InverseProjection = inverseProjection,
-						CentreRadius = new float4((float)item.Centre.X, (float)item.Centre.Y, (float)item.Centre.Z, (float)item.Radius),
-						AxisStretch = new float4((float)item.Axis.X, (float)item.Axis.Y, (float)item.Axis.Z, (float)item.Stretch),
+						CentreRadius = new float4((float)item.Centre.X, (float)item.Centre.Y, (float)item.Centre.Z,
+							item.Marker ? -(float)item.Radius : (float)item.Radius),
+						ShapeTransform = shapeTransform,
 						Colour = item.Colour,
-						Tile = new float4(tile.X, tile.Y, item.Marker ? 1f : 0f, 0f)
+						Tile = new float4(tile.X, tile.Y, xz, yz)
 					};
 					_pipeline!.BindPipeline(__0, __1.ShaderSlot, default, default, push);
 					__0.Dispatch(tile.GroupsX, tile.GroupsY, 1);
@@ -185,6 +187,19 @@ internal static class ShieldSurfacePass
 
 	private static int Groups(int pixels) => (pixels + GroupSize - 1) / GroupSize;
 
+	private static float4 ShapeTransform(Surface item, out float xz, out float yz)
+	{
+		double inverseX = 1.0 / item.Stretch.X, inverseY = 1.0 / item.Stretch.Y, inverseZ = 1.0 / item.Stretch.Z;
+		double3 axisX = item.AxisX, axisY = item.AxisY, axisZ = item.AxisZ;
+		double xx = inverseX * axisX.X * axisX.X + inverseY * axisY.X * axisY.X + inverseZ * axisZ.X * axisZ.X;
+		double yy = inverseX * axisX.Y * axisX.Y + inverseY * axisY.Y * axisY.Y + inverseZ * axisZ.Y * axisZ.Y;
+		double zz = inverseX * axisX.Z * axisX.Z + inverseY * axisY.Z * axisY.Z + inverseZ * axisZ.Z * axisZ.Z;
+		double xy = inverseX * axisX.X * axisX.Y + inverseY * axisY.X * axisY.Y + inverseZ * axisZ.X * axisZ.Y;
+		xz = (float)(inverseX * axisX.X * axisX.Z + inverseY * axisY.X * axisY.Z + inverseZ * axisZ.X * axisZ.Z);
+		yz = (float)(inverseX * axisX.Y * axisX.Z + inverseY * axisY.Y * axisY.Z + inverseZ * axisZ.Y * axisZ.Z);
+		return new float4((float)xx, (float)yy, (float)zz, (float)xy);
+	}
+
 	private static void ReportFailure(Exception exception)
 	{
 		_failed = true;
@@ -195,11 +210,15 @@ internal static class ShieldSurfacePass
 	private struct Push
 	{
 		public float4x4 InverseProjection;
-		public float4 CentreRadius, AxisStretch, Colour, Tile;
+		public float4 CentreRadius, ShapeTransform, Colour, Tile;
 	}
 
 	private readonly record struct Tile(int X, int Y, int GroupsX, int GroupsY);
-	internal readonly record struct Surface(double3 Centre, double Radius, double3 Axis, double Stretch, float4 Colour, bool Marker);
+	internal readonly record struct Surface(double3 Centre, double Radius, double3 AxisX, double3 AxisY, double3 AxisZ,
+	                                        double3 Stretch, float4 Colour, bool Marker)
+	{
+		internal double MaximumStretch => Math.Max(Stretch.X, Math.Max(Stretch.Y, Stretch.Z));
+	}
 
 	internal sealed class Canvas : IShieldHitCanvas
 	{
@@ -210,7 +229,8 @@ internal static class ShieldSurfacePass
 			if (!(radiusMetres > 0.0) || !double.IsFinite(positionEgo.X + positionEgo.Y + positionEgo.Z + radiusMetres)
 			    || !float.IsFinite(colour.X + colour.Y + colour.Z + colour.W) || colour.W <= 0f) return;
 			colour.W = Math.Min(colour.W, 1f);
-			Items.Add(new Surface(positionEgo, radiusMetres, new double3(1, 0, 0), 1.0, colour, true));
+			Items.Add(new Surface(positionEgo, radiusMetres, new double3(1, 0, 0), new double3(0, 1, 0),
+				new double3(0, 0, 1), new double3(1, 1, 1), colour, true));
 		}
 	}
 }
