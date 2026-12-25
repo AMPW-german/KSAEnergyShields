@@ -18,16 +18,3 @@ public interface IShieldHitCanvas
 {
 	void DrawSphere(double3 positionEgo, double radiusMetres, float4 colour);
 }
-
-internal sealed class DefaultShieldHitAnimation : IShieldHitAnimation
-{
-	public double LifetimeSeconds => 1.25;
-
-	public void Draw(in ShieldHitFrame hit, IShieldHitCanvas canvas)
-	{
-		double radius = ShieldHitField.MarkerRadius(hit.ShieldRadiusMetres, hit.AbsorbedJoules, hit.PointCapacityJoules);
-		float4 colour = hit.HighlightColour;
-		colour.W *= (float)Math.Exp(-hit.AgeSeconds / 0.48);
-		canvas.DrawSphere(hit.PositionEgo, radius, colour);
-	}
-}

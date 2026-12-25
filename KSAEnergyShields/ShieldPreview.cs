@@ -20,21 +20,22 @@ public static class ShieldPreview
 		return new AnimationRegistration(id);
 	}
 
-	internal static BubblePreview CreateBubble(Vehicle craft, double3 stretch, string? animationId)
+	internal static BubblePreview CreateBubble(Vehicle craft, double3 stretch, string? animationId,
+	                                          ShieldColorCurve mainCurve, ShieldColorCurve hitCurve)
 	{
 		var shape = new ShieldShape(stretch);
 		if (animationId is not null && Animations.TryGetValue(animationId, out var factory))
 		{
 			try
 			{
-				return new BubblePreview(craft, shape, factory(craft));
+				return new BubblePreview(craft, shape, factory(craft), mainCurve, hitCurve);
 			}
 			catch (Exception exception)
 			{
 				Console.WriteLine($"[KSAEnergyShields] Could not create '{animationId}'; using the default: {exception}");
 			}
 		}
-		return new BubblePreview(craft, shape, new DefaultShieldHitAnimation());
+		return new BubblePreview(craft, shape, null, mainCurve, hitCurve);
 	}
 
 	private sealed class AnimationRegistration(string id) : IDisposable

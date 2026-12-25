@@ -11,6 +11,7 @@
 		<PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
 		<Compile Include="..\KSAEnergyShields\SphereEntry.cs" Link="SphereEntry.cs" />
 		<Compile Include="..\KSAEnergyShields\ShieldShape.cs" Link="ShieldShape.cs" />
+		<Compile Include="..\KSAEnergyShields\ShieldColorCurve.cs" Link="ShieldColorCurve.cs" />
 		<Compile Include="..\KSAEnergyShields\ShieldReserve.cs" Link="ShieldReserve.cs" />
 		<Compile Include="..\KSAEnergyShields\ShieldHitField.cs" Link="ShieldHitField.cs" />
 		<Reference Include="Brutal.Numerics" HintPath="$(KSADir)/Brutal.Numerics.dll" />

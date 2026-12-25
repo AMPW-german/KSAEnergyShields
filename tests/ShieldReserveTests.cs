@@ -22,6 +22,28 @@ public sealed class ShieldReserveTests
 	}
 
 	[Fact]
+	public void HalfPointReserveRemainsHalfVisible()
+	{
+		var reserve = new ShieldReserve(10 * Mj, 3 * Mj, 5);
+
+		reserve.Absorb(0, Front, 1.5 * Mj);
+
+		Assert.Equal(1.5 * Mj, reserve.LocalRemaining(Front), 6);
+		Assert.Equal(0.5, reserve.LocalStress(Front), 6);
+	}
+
+	[Fact]
+	public void HalfTotalReserveHasHalfLayerStress()
+	{
+		var reserve = new ShieldReserve(10 * Mj, 3 * Mj, 5);
+
+		reserve.Absorb(0, Front, 3 * Mj);
+		reserve.Absorb(0, Side, 2 * Mj);
+
+		Assert.Equal(0.5, reserve.TotalStress, 6);
+	}
+
+	[Fact]
 	public void SpreadOutHitsCanExhaustTheTotalReserve()
 	{
 		var reserve = new ShieldReserve(5 * Mj, 3 * Mj, 5);

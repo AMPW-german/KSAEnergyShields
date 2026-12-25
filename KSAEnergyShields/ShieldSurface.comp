@@ -4,6 +4,17 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 1, binding = 0, rgba16f) uniform image2D sceneColor;
 layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
 
+struct Zone
+{
+	vec4 directionCutoff;
+	vec4 colour;
+};
+
+layout(std430, set = 1, binding = 2) readonly buffer Zones
+{
+	Zone patches[];
+};
+
 layout(push_constant) uniform Surface
 {
 	mat4 invViewProjection;
@@ -11,6 +22,8 @@ layout(push_constant) uniform Surface
 	vec4 shapeTransform;
 	vec4 colour;
 	vec4 tile;
+	int firstZone;
+	int zoneCount;
 } pc;
 
 vec3 unproject(vec2 uv, float z)
@@ -70,14 +83,27 @@ void main()
 	float at = entering ? entry : exit;
 	if (!(at >= 0.0 && at < limit)) return;
 
-	vec3 normal = normalize(toSphere(cross(direction, crossRay) + direction * (entering ? -halfChord : halfChord)));
+	vec3 sphereNormal = normalize(cross(direction, crossRay) + direction * (entering ? -halfChord : halfChord));
+	vec4 tint = pc.colour;
+	for (int i = 0; i < pc.zoneCount; i++)
+	{
+		Zone zone = patches[pc.firstZone + i];
+		if (dot(sphereNormal, zone.directionCutoff.xyz) >= zone.directionCutoff.w)
+		{
+			tint = zone.colour;
+			break;
+		}
+	}
+	if (tint.a <= 0.0) return;
+	vec3 normal = normalize(toSphere(sphereNormal));
 	float rim = 1.0 - abs(dot(ray, normal));
-	float alpha = pc.colour.a * coverage;
+	float alpha = tint.a * coverage;
+	vec3 colour = tint.rgb;
 	if (pc.centreRadius.w >= 0.0)
-		alpha *= 0.22 + 0.78 * rim * rim;
+		colour *= 0.22 + 0.78 * rim * rim;
 	else
 		alpha *= 1.0 - 0.5 * rim;
 
 	vec4 behind = imageLoad(sceneColor, pixel);
-	imageStore(sceneColor, pixel, vec4(mix(behind.rgb, pc.colour.rgb, alpha), behind.a));
+	imageStore(sceneColor, pixel, vec4(mix(behind.rgb, colour, alpha), behind.a));
 }

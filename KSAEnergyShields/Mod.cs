@@ -16,10 +16,8 @@ public class KSAEnergyShields
 	private float _stretchY = 1f;
 	private float _stretchZ = 1f;
     private string? _nextAnimation;
-	private float _highlightRed = 0.08f;
-	private float _highlightGreen = 0.42f;
-	private float _highlightBlue = 1f;
-	private float _highlightAlpha = 1f;
+	private readonly ShieldColorCurve _mainCurve = ShieldColorCurve.CreateMain();
+	private readonly ShieldColorCurve _hitCurve = ShieldColorCurve.CreateHit();
 
     [StarMapImmediateLoad]
 	public void ImmediateLoad(Mod mod) => _modDirectory = mod.DirectoryPath;
@@ -74,16 +72,8 @@ public class KSAEnergyShields
 				ShieldPreview.Active?.SetStretch(new double3(_stretchX, _stretchY, _stretchZ));
             }
 
-			bool colourChanged = false;
-			colourChanged |= ImGui.SliderFloat("Highlight red", ref _highlightRed, 0f, 1f, "%.2f");
-			colourChanged |= ImGui.SliderFloat("Highlight green", ref _highlightGreen, 0f, 1f, "%.2f");
-			colourChanged |= ImGui.SliderFloat("Highlight blue", ref _highlightBlue, 0f, 1f, "%.2f");
-            colourChanged |= ImGui.SliderFloat("Highlight alpha", ref _highlightAlpha, 0f, 1f, "%.2f");
-            _highlightRed = float.IsFinite(_highlightRed) ? Math.Clamp(_highlightRed, 0f, 1f) : 0.08f;
-			_highlightGreen = float.IsFinite(_highlightGreen) ? Math.Clamp(_highlightGreen, 0f, 1f) : 0.42f;
-			_highlightBlue = float.IsFinite(_highlightBlue) ? Math.Clamp(_highlightBlue, 0f, 1f) : 1f;
-			if (colourChanged)
-				ShieldPreview.Active?.SetHighlightColour(new float4(_highlightRed, _highlightGreen, _highlightBlue, _highlightAlpha));
+			DrawCurve("Main color curve", _mainCurve);
+			DrawCurve("Hit color curve", _hitCurve);
 			if (ShieldPreview.Active is { } preview)
 			{
 				ImGui.Text($"Attached to {preview.Craft.Id} ({preview.Shape.StretchX:0.0}x along craft X)");
@@ -105,8 +95,8 @@ public class KSAEnergyShields
 			{
 				if (ImGui.Button("Spawn bubble on controlled craft"))
 				{
-					var bubble = ShieldPreview.CreateBubble(controlled, new double3(_stretchX, _stretchY, _stretchZ), _nextAnimation);
-					bubble.SetHighlightColour(new float4(_highlightRed, _highlightGreen, _highlightBlue, 1f));
+					var bubble = ShieldPreview.CreateBubble(controlled, new double3(_stretchX, _stretchY, _stretchZ),
+						_nextAnimation, _mainCurve, _hitCurve);
 					bubble.AddLayer(_nextPatchPercent, Universe.GetElapsedTime().Nanoseconds);
 					ShieldPreview.Active = bubble;
 				}
@@ -117,6 +107,37 @@ public class KSAEnergyShields
 			}
 		}
 		ImGui.End();
+	}
+
+	private static void DrawCurve(string label, ShieldColorCurve curve)
+	{
+		if (!ImGui.CollapsingHeader(label)) return;
+		ImGui.PushID(label);
+		int remove = -1;
+		for (int i = 0; i < curve.Points.Count; i++)
+		{
+			ImGui.PushID(i);
+			ShieldColorCurve.Point point = curve.Points[i];
+			float percent = point.Charge * 100f;
+			float4 colour = point.Colour;
+			bool interior = i > 0 && i < curve.Points.Count - 1;
+			bool changed = false;
+			if (interior)
+			{
+				changed = ImGui.SliderFloat("Charge remaining (%)", ref percent, 0f, 100f, "%.1f");
+				ImGui.SameLine();
+				if (ImGui.SmallButton("Remove")) remove = i;
+			}
+			else
+				ImGui.TextDisabled(i == 0 ? "Empty (0%)" : "Full (100%)");
+			bool colourChanged = ImGui.ColorEdit4("RGBA", ref colour, ImGuiColorEditFlags.AlphaBar);
+			if (changed || colourChanged)
+				curve.Edit(i, changed ? percent / 100f : point.Charge, colour);
+			ImGui.PopID();
+		}
+		if (remove >= 0) curve.RemovePoint(remove);
+		if (ImGui.Button("Add point")) curve.AddPoint();
+		ImGui.PopID();
 	}
 
 	[StarMapUnload]

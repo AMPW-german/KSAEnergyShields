@@ -19,6 +19,7 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 	internal double PointJoules { get; } = pointJoules;
 	internal double PatchPercent { get; } = patchPercent;
 	internal double RemainingJoules { get; private set; } = totalJoules;
+	internal double TotalStress => Math.Clamp(RemainingJoules / TotalJoules, 0.0, 1.0);
 
 	internal void Advance(Int128 epoch)
 	{
@@ -47,6 +48,9 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 		(double debt, _) = Patch(unitDirection, default);
 		return Math.Max(0.0, PointJoules - debt);
 	}
+
+	internal double LocalStress(double3 unitDirection)
+		=> Math.Clamp(LocalRemaining(unitDirection) / PointJoules, 0.0, 1.0);
 
 	internal double Absorb(Int128 epoch, double3 unitDirection, double incidentJoules)
 	{

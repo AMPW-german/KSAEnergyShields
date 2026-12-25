@@ -16,10 +16,14 @@ internal static class ShieldSurfacePass
 {
 	private const string HarmonyId = "ampw.ksaenergyshields.surface";
 	private const int GroupSize = 8;
+	private const int ZonesPerFrame = BubblePreview.MaxLayers * ShieldHitField.MaximumHits;
 	private static readonly Canvas Surfaces = new();
 	private static Harmony? _harmony;
 	private static ComputePipelineWrapper? _pipeline;
 	private static IRenderImage? _colour, _depth;
+	private static BufferEx? _zonesBuffer;
+	private static MappedMemory? _zonesMemory;
+	private static int _framesInFlight;
 	private static bool _failed;
 
 	internal static void Install()
@@ -48,7 +52,7 @@ internal static class ShieldSurfacePass
 	}
 
 	// Scene colour and resolved depth are available together here, even with the HUD hidden.
-	private static void BeforeBloom(CommandBuffer __0, IViewport __1)
+	private static void BeforeBloom(CommandBuffer __0, IViewport __1, int __2)
 	{
 		if (_failed || !ReferenceEquals(__1, Program.MainViewport)
 		    || ShieldPreview.Active is not { Craft.IsDisposed: false } bubble) return;
@@ -63,6 +67,9 @@ internal static class ShieldSurfacePass
 			bubble.CollectSurfaces(camera, Surfaces);
 			if (Surfaces.Items.Count == 0) return;
 			EnsurePipeline(colour, depth);
+			// The GPU can still be reading the patch data for earlier frames.
+			int zoneOffset = __2 % _framesInFlight * ZonesPerFrame;
+			CollectionsMarshal.AsSpan(Surfaces.Zones).CopyTo(_zonesMemory!.Value.AsSpan<Zone>().Slice(zoneOffset, ZonesPerFrame));
 
 			Span<VkImageMemoryBarrier2> images = stackalloc VkImageMemoryBarrier2[1];
 			BarrierBatch prepare = new(images);
@@ -86,7 +93,9 @@ internal static class ShieldSurfacePass
 							item.Marker ? -(float)item.Radius : (float)item.Radius),
 						ShapeTransform = shapeTransform,
 						Colour = item.Colour,
-						Tile = new float4(tile.X, tile.Y, xz, yz)
+						Tile = new float4(tile.X, tile.Y, xz, yz),
+						FirstZone = zoneOffset + item.FirstZone,
+						ZoneCount = item.ZoneCount
 					};
 					_pipeline!.BindPipeline(__0, __1.ShaderSlot, default, default, push);
 					__0.Dispatch(tile.GroupsX, tile.GroupsY, 1);
@@ -107,6 +116,7 @@ internal static class ShieldSurfacePass
 		finally
 		{
 			Surfaces.Items.Clear();
+			Surfaces.Zones.Clear();
 		}
 	}
 
@@ -117,13 +127,25 @@ internal static class ShieldSurfacePass
 		if (!ModLibrary.TryGet<ShaderReference>("KSAEnergyShieldsSurface", out var shader) || shader is null)
 			throw new InvalidOperationException("KSAEnergyShieldsSurface shader asset not found.");
 		Renderer renderer = Program.GetRenderer();
+		if (typeof(Renderer).GetProperty("Allocator")?.GetValue(renderer) is not IBufferAllocator allocator)
+			throw new InvalidOperationException("No renderer buffer allocator is available.");
+		_framesInFlight = Math.Max(renderer.MaxFramesInFlight, 1);
+		BufferEx zonesBuffer = allocator.CreateBuffer(new BufferEx.CreateInfo
+		{
+			Name = "Energy shield patches",
+			BufferUsage = VkBufferUsageFlags.StorageBufferBit,
+			BufferSize = ByteSize.Of<Zone>(_framesInFlight * ZonesPerFrame),
+			AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit
+		});
+		_zonesBuffer = zonesBuffer;
+		_zonesMemory = zonesBuffer.Map();
 		VkPushConstantRange[] ranges =
 		[
 			new() { Size = (ByteSize32)Marshal.SizeOf<Push>(), StageFlags = VkShaderStageFlags.ComputeBit }
 		];
 		var pipeline = new ComputePipelineWrapper([colour], [depth], default, default, shader,
 			default, ranges, renderer.MaxFramesInFlight, renderer, "Energy shields",
-			Program.PointClampedSampler, Program.LinearClampedSampler);
+			Program.PointClampedSampler, Program.LinearClampedSampler, storageBuffers: [zonesBuffer.VkBuffer]);
 		if (!pipeline.IsValid)
 		{
 			pipeline.Destroy(renderer.Device);
@@ -136,10 +158,14 @@ internal static class ShieldSurfacePass
 
 	private static void ReleasePipeline()
 	{
-		if (_pipeline is not { } pipeline) return;
+		if (_pipeline is null && _zonesBuffer is null) return;
 		var device = Program.GetRenderer().Device;
 		device.WaitIdle();
-		pipeline.Destroy(device);
+		_pipeline?.Destroy(device);
+		_zonesMemory?.Dispose();
+		_zonesMemory = null;
+		_zonesBuffer?.Dispose();
+		_zonesBuffer = null;
 		_pipeline = null;
 		_colour = _depth = null;
 	}
@@ -211,11 +237,15 @@ internal static class ShieldSurfacePass
 	{
 		public float4x4 InverseProjection;
 		public float4 CentreRadius, ShapeTransform, Colour, Tile;
+		public int FirstZone, ZoneCount;
 	}
 
 	private readonly record struct Tile(int X, int Y, int GroupsX, int GroupsY);
+	[StructLayout(LayoutKind.Sequential)]
+	internal readonly record struct Zone(float4 DirectionCutoff, float4 Colour);
+
 	internal readonly record struct Surface(double3 Centre, double Radius, double3 AxisX, double3 AxisY, double3 AxisZ,
-	                                        double3 Stretch, float4 Colour, bool Marker)
+	                                        double3 Stretch, float4 Colour, bool Marker, int FirstZone = 0, int ZoneCount = 0)
 	{
 		internal double MaximumStretch => Math.Max(Stretch.X, Math.Max(Stretch.Y, Stretch.Z));
 	}
@@ -223,6 +253,7 @@ internal static class ShieldSurfacePass
 	internal sealed class Canvas : IShieldHitCanvas
 	{
 		internal List<Surface> Items { get; } = [];
+		internal List<Zone> Zones { get; } = [];
 
 		public void DrawSphere(double3 positionEgo, double radiusMetres, float4 colour)
 		{

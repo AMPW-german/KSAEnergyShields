@@ -41,14 +41,29 @@ profile launched through StarMap. In flight, open **Energy Shields Preview** and
 increase **Bubble stretch along craft X** before spawning. Orbit the camera and move it
 through the shell: its rim should stay smooth, the craft should remain visible under the tint,
 and from inside the far wall should still be visible where the hull does not occlude it.
-Repeat with a stretched layer and with the HUD hidden. The oval's long axis should rotate
-with the craft. Click **Remove bubble** to clear it, or leave flight and verify that a
-disposed craft's bubble does not reappear.
+Open **Main color curve** and change the full-charge RGBA to check that alpha `0` hides
+the shell and alpha `1` makes it opaque. Repeat with a stretched layer and with the HUD
+hidden. The oval's long axis should rotate with the craft. Click **Remove bubble** to clear it,
+or leave flight and verify that a disposed craft's bubble does not reappear.
 
 When KSArmory is disabled or unavailable at runtime, this preview is visual only. In the
 main viewport the shader intersects the camera rays with the world-space shield directly,
 so there is no mesh resolution to tune. It uses no generator part or KSA collider.
 Reentry protection is deferred until a usable KSA heating model exists.
+
+## Shield color curves
+
+The **Main color curve** and **Hit color curve** map remaining charge to RGBA. Add or remove
+interior points to change the number of linear segments. Each point has an RGBA editor;
+interior points also have a charge slider. Edits apply immediately and carry over to new
+bubbles during the session.
+
+Each layer samples both curves at its total remaining charge. The default hit effect fills
+the configured point patch and samples those same curves at the point's local remaining
+charge. The two sampled colors contribute RGB in proportion to their alphas, and the sum of
+their alphas, capped at `1`, sets the opacity. By default, Main is blue with `0.30` alpha at
+full charge; Hit is orange with alpha `1` at 10% remaining and `0` at empty and full.
+Both curves default to zero alpha at empty, leaving a transparent gap.
 
 ## Custom hit animations
 
@@ -69,10 +84,9 @@ instance; unregistering prevents new instances but does not change a spawned bub
 
 `Draw` receives a frame for each live hit, with its craft-local and camera-relative
 positions in metres, outward normal in the render frame, merged absorbed joules, layer
-radius, real-time age and selected highlight color. `LifetimeSeconds` sets how long an
+radius, real-time age and the Main curve's full-charge tint. `LifetimeSeconds` sets how long an
 unrefreshed hit remains available (up to 60 seconds). Use the supplied canvas during
-`Draw` to submit zero or more translucent world-space markers; do not retain it. The
-default effect is one fading sphere that grows with accumulated energy. A future part
+`Draw` to submit zero or more translucent world-space markers; do not retain it. A future part
 template can select or supply an effect without subclassing `BubblePreview`; part-backed
 shields are not implemented yet.
 
@@ -94,8 +108,9 @@ Spawn the bubble while controlling the target craft, then switch to a second cra
 YAL-1 turret. With paintball off and the simulation running, use the weapon's **FIRE** control,
 not the laser-designator control.
 
-1. Aim just clear of the hull but through the bubble. A blue point should mark the
-   contact and grow as it absorbs energy. Move the beam fully clear and check it stops draining.
+1. Aim just clear of the hull but through the bubble. Compare the point patch and shell with
+   their respective reserve readouts: each should show the curve values for its own charge.
+   Move the beam fully clear and check it stops draining.
 2. Use **Add outer layer**, then hold the beam at one point through the stack. The outer layer
    should spend its point reserve first, then pass some exposure to the inner layer even if
    it still has total charge. Sweeping to a fresh area should let the outer layer absorb again.
@@ -103,9 +118,10 @@ not the laser-designator control.
    stops. Designation alone must not drain charge. With KSArmory disabled, the preview should
    still spawn and report visual-only mode.
 4. Replace the sphere with an oval at `2.0x` or more. Aim into the extended end at a spot the
-   sphere would not cover. The hit marker should appear on the stretched shell.
-5. Hold the beam at the first contact and verify its marker grows as more energy is absorbed.
-   Use the highlight RGB sliders to change its color.
+   sphere would not cover. The highlighted point patch should appear on the stretched shell.
+5. Make the shell opaque at its current charge, leaving the empty endpoints transparent.
+   An exhausted patch should still leave a gap. Add, edit, and remove points in both curves
+   and check that the appearance updates without respawning the bubble.
 
 The preview supports up to four nested layers on one craft. A stack shares one shape
 (a sphere or an ellipsoid with independent stretches along craft X, Y and Z), so its layers

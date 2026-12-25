@@ -8,17 +8,10 @@ internal sealed class ShieldHitField
 	internal readonly record struct Hit(double3 AreaDirection, double EnergyJoules, long AtTicks);
 
 	private const double MergeCosine = 0.9393727128473789;
-	private const int MaximumHits = 12;
+	internal const int MaximumHits = 12;
 	private readonly List<Hit> _hits = [];
 
 	internal IReadOnlyList<Hit> Hits => _hits;
-
-	internal static double MarkerRadius(double shieldRadius, double energyJoules, double pointJoules)
-	{
-		double energyScale = Math.Sqrt(energyJoules / pointJoules);
-		double baseRadius = Math.Max(0.04, shieldRadius * 0.008);
-		return Math.Min(baseRadius + shieldRadius * 0.012 * energyScale, shieldRadius * 0.1);
-	}
 
 	internal void Add(double3 areaDirection, double energyJoules, long atTicks)
 	{
