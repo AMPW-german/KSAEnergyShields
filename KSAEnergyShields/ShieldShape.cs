@@ -54,6 +54,23 @@ internal sealed class ShieldShape
 		return true;
 	}
 
+	internal bool TrySweepEntry(double3 fromCentreAtSample, double3 step, double3 craftVelocity,
+	                           double startOffsetSeconds, double durationSeconds, double radius,
+	                           out double fraction, out double3 normal)
+	{
+		fraction = default;
+		normal = default;
+		double3 relativeStep = step - craftVelocity * durationSeconds;
+		double length = Length(relativeStep);
+		if (!(length > 0.0) || !double.IsFinite(length)) return false;
+		double3 fromCentre = fromCentreAtSample - craftVelocity * startOffsetSeconds;
+		if (!TryEntry(fromCentre, relativeStep / length, radius, length, out double distance, out normal))
+			return false;
+
+		fraction = distance / length;
+		return true;
+	}
+
 	internal double3 ParameterFromNormal(double3 normal) => Unit(Stretch(normal));
 	internal double3 NormalFromParameter(double3 parameter) => Unit(Unstretch(parameter));
 

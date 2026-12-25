@@ -28,13 +28,14 @@ internal static class OptionalBeamAdapter
 
 		try
 		{
-			if (ksArmory.GetType("KSArmory.BeamDefense")?.GetField("ApiVersion")?.GetRawConstantValue() is not 1)
-				return (null, "KSArmory does not provide beam defense API v1.");
+			if (ksArmory.GetType("KSArmory.CombatDefense")?.GetField("ApiVersion")?.GetRawConstantValue() is not 1
+			    || ksArmory.GetType("KSArmory.BeamDefense")?.GetField("ApiVersion")?.GetRawConstantValue() is not 1)
+				return (null, "Update KSArmory for combat defense API v1; bubble is visual only.");
 
 			Type entry = context.LoadFromAssemblyPath(adapter).GetType("KSAEnergyShields.Combat.BeamAdapter", throwOnError: true)!;
 			MethodInfo register = entry.GetMethod("Register", BindingFlags.Public | BindingFlags.Static)
 				?? throw new MissingMethodException(entry.FullName, "Register");
-			return ((IDisposable)register.Invoke(null, null)!, "KSArmory optical beam interception active.");
+			return ((IDisposable)register.Invoke(null, null)!, "KSArmory beam, projectile, and blast interception active.");
 		}
 		catch (Exception ex) when (ex is IOException or BadImageFormatException or TypeLoadException
 		                           or MissingMethodException or TargetInvocationException)

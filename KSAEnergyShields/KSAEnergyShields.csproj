@@ -11,7 +11,6 @@
 		<Description>A Kitten Space Agency energy shield mod.</Description>
 		<Copyright>MIT</Copyright>
 		<OutputPath>bin\$(Configuration)\WithKSArmory\</OutputPath>
-		<BeamAdapterProject>$(MSBuildThisFileDirectory)..\integrations\KSArmory\KSAEnergyShields.BeamAdapter.csproj</BeamAdapterProject>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -23,4 +22,8 @@
 	</ItemGroup>
 
 	<Import Project="..\tooling\msbuild\KsaMod.targets" />
+	<ItemGroup Condition="'$(ModPackageDirectory)' != ''">
+		<CopyDestination Remove="@(CopyDestination)" />
+		<CopyDestination Include="$(ModPackageDirectory)" />
+	</ItemGroup>
 </Project>

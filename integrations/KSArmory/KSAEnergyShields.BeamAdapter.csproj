@@ -5,12 +5,15 @@
 		<SkipModPackaging>true</SkipModPackaging>
 	</PropertyGroup>
 	<Import Project="..\..\tooling\msbuild\KsaMod.props" />
+	<PropertyGroup>
+		<KSArmoryDll Condition="'$(KSArmoryDll)' == ''">$(KSAModsDir)KSArmory/KSArmory.dll</KSArmoryDll>
+	</PropertyGroup>
 	<ItemGroup>
 	  <ProjectReference Include="..\..\KSAEnergyShields\KSAEnergyShields.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
-		<Reference Include="KSArmory" HintPath="$(KSAModsDir)/KSArmory/KSArmory.dll" Private="False" />
+		<Reference Include="KSArmory" HintPath="$(KSArmoryDll)" Private="False" />
 	</ItemGroup>
 
 	<Import Project="..\..\tooling\msbuild\KsaMod.targets" />
@@ -18,8 +21,9 @@
 	<Target Name="CopyBeamAdapterToModOutput" AfterTargets="Build">
 		<ItemGroup>
 			<_BeamAdapterDestination Include="$(MSBuildThisFileDirectory)..\..\KSAEnergyShields\bin\$(Configuration)\WithKSArmory\" />
-			<_BeamAdapterDestination Include="$(MSBuildThisFileDirectory)..\..\Release\KSAEnergyShields\" />
-			<_BeamAdapterDestination Include="$(KSAModsDir)KSAEnergyShields\" Condition="'$(CI)' != 'true' and '$(CopyToLocalMods)' != 'false' and '$(KSAModsDir)' != '' and Exists('$(KSAModsDir)')" />
+			<_BeamAdapterDestination Include="$(MSBuildThisFileDirectory)..\..\Release\KSAEnergyShields\" Condition="'$(ModPackageDirectory)' == ''" />
+			<_BeamAdapterDestination Include="$([MSBuild]::EnsureTrailingSlash('$(ModPackageDirectory)'))" Condition="'$(ModPackageDirectory)' != ''" />
+			<_BeamAdapterDestination Include="$(KSAModsDir)KSAEnergyShields\" Condition="'$(ModPackageDirectory)' == '' and '$(CI)' != 'true' and '$(CopyToLocalMods)' != 'false' and '$(KSAModsDir)' != '' and Exists('$(KSAModsDir)')" />
 		</ItemGroup>
 		<Copy SourceFiles="@(_BeamAdapterDestination->'$(TargetPath)')" DestinationFiles="@(_BeamAdapterDestination->'%(FullPath)$(TargetFileName)')" />
 	</Target>

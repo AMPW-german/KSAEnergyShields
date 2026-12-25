@@ -5,6 +5,8 @@ namespace KSAEnergyShields;
 
 public readonly record struct PreviewContact(Vehicle Craft, double DistanceMetres, double3 OutwardNormalEcl,
                                              object Token);
+public readonly record struct PreviewSweepContact(Vehicle Craft, double Fraction, double3 OutwardNormalEcl,
+                                                  object Token);
 
 public static class ShieldPreview
 {
@@ -50,7 +52,7 @@ public static class ShieldPreview
 		}
 	}
 
-	public static IEnumerable<PreviewContact> FindEntries(Vehicle source, double3 originEcl,
+	public static IEnumerable<PreviewContact> FindEntries(Vehicle? source, double3 originEcl,
 	                                                      double3 unitDirectionEcl, double reachMetres)
 	{
 		if (Active is not { } preview || preview.Craft.IsDisposed || ReferenceEquals(source, preview.Craft))
@@ -68,6 +70,41 @@ public static class ShieldPreview
 			                           out double distance, out double3 normalAsmb))
 				yield return new PreviewContact(craft, distance, asmbToEcl * normalAsmb, layer);
 		}
+	}
+
+	public static IEnumerable<PreviewSweepContact> FindSweepEntries(
+		Vehicle? source, Vehicle? target, double3 startEcl, double3 stepEcl, double startOffsetSeconds,
+		double durationSeconds)
+	{
+		if (Active is not { } preview || preview.Craft.IsDisposed || ReferenceEquals(source, preview.Craft)
+		    || (target is not null && !ReferenceEquals(target, preview.Craft)))
+			yield break;
+
+		Vehicle craft = preview.Craft;
+		doubleQuat asmbToEcl = craft.Asmb2Ego;
+		doubleQuat eclToAsmb = asmbToEcl.Inverse();
+		double3 fromCentre = eclToAsmb * (startEcl - craft.GetPositionEcl()) - craft.MassToGeometryAsmb;
+		double3 step = eclToAsmb * stepEcl;
+		double3 velocity = eclToAsmb * craft.GetVelocityEcl();
+		for (int i = preview.Layers.Count - 1; i >= 0; i--)
+		{
+			BubblePreview.Layer layer = preview.Layers[i];
+			if (preview.Shape.TrySweepEntry(fromCentre, step, velocity, startOffsetSeconds, durationSeconds,
+			                                preview.Radius(layer), out double fraction, out double3 normalAsmb))
+				yield return new PreviewSweepContact(craft, fraction, asmbToEcl * normalAsmb, layer);
+		}
+	}
+
+	public static double ProjectedArea(object token, double3 alongEcl)
+	{
+		if (Active is not { } preview || token is not BubblePreview.Layer layer) return 0.0;
+		double length = Math.Sqrt(double3.Dot(alongEcl, alongEcl));
+		if (!(length > 0.0)) return 0.0;
+		double3 unitAsmb = preview.Craft.Asmb2Ego.Inverse() * (alongEcl / length);
+		double3 unstretched = preview.Shape.Unstretch(unitAsmb);
+		double radius = preview.Radius(layer);
+		return Math.PI * radius * radius * preview.Shape.StretchX * preview.Shape.StretchY * preview.Shape.StretchZ
+		       * Math.Sqrt(double3.Dot(unstretched, unstretched));
 	}
 
 	public static double Absorb(object token, Int128 epoch, double incidentJoules, double3 outwardNormalEcl)

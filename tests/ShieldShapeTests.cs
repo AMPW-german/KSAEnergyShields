@@ -47,6 +47,20 @@ public sealed class ShieldShapeTests
 		Assert.Equal(2, distance, 12);
 	}
 
+	[Fact]
+	public void ProjectileSweepRemovesCraftDriftAtBothEndsOfTheSubstep()
+	{
+		var oval = new ShieldShape(new double3(2, 1, 1));
+		var start = new double3(-616, 0, 0);
+		var step = new double3(616, 0, 0);
+		var carrier = new double3(29_800, 0, 0);
+
+		Assert.True(oval.TrySweepEntry(start, step, carrier, -0.02, 0.02, 5,
+		                              out double fraction, out double3 normal));
+		Assert.Equal(0.5, fraction, 12);
+		Assert.Equal(-1, normal.X, 12);
+	}
+
 	[Theory]
 	[InlineData(1, 0.55)]
 	[InlineData(2, -0.35)]

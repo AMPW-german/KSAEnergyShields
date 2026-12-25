@@ -172,14 +172,13 @@ shot at the envelope before the hull, and do not make a craft's own outgoing fir
 shield. Use the same simulation instant and compatible coordinate frames for the attack, shield
 contact and rendered effect; do not tie shield simulation to the visible HUD or camera.
 
-Treat this as a **proposed** interface, not an existing KSArmory API. The documented pack API
-registers definitions, and direct impacts, optical beams and blast arrivals currently have
-separate damage paths. Integrate at the appropriate point in each path instead of intercepting
-every part-health change: existing fires and leaks inside the envelope, stock collision damage,
-and unsupported third-party damage should remain outside the contract. Treat externally
-originating blast and fragments as a separate milestone; define how those arrivals are grouped
-before adding coverage. Until then, say explicitly that those effects are not shielded, rather
-than advertising comprehensive damage protection.
+The KSArmory adapter uses `BeamDefense` and `CombatDefense` beside the pack-definition API.
+Direct impacts, optical beams and blast use separate damage paths; the adapter does not
+intercept part health. Existing fires and leaks inside the envelope, stock collision damage,
+and third-party damage remain outside the contract. Area damage groups incoming exposure
+per protected craft. Outside the fireball, a pressure front in air that would cross a
+shield is tracked to the moving craft before absorption; delayed dents and shove use
+the residual charge. Fragments still use the hull model's detonation-time sample.
 
 ## Delivery order
 
@@ -193,7 +192,8 @@ layered preview in game. The preview supports up to four spherical or triaxially
 ellipsoid layers, each with a 10 MJ total reserve and a 3 MJ point reserve. Shared equal-area samples
 track approximate patch overlap in craft space. Use the smoke test in the README to check
 oval contacts, local overflow and recovery in game. These are preview values and controls,
-not generator part definitions; non-beam damage is still pending.
+not generator part definitions. The projectile and blast paths use the same preview reserves
+and have not yet been verified in flight.
 
 1. **Standalone shields and a layered combat baseline.** Build the conventional generator,
    sphere and ellipsoid queries, and the versioned combat adapter. Verify localized depletion
@@ -204,10 +204,9 @@ not generator part definitions; non-beam damage is still pending.
    Add the Impulsstrahler and Thermostrahler through the existing pack and beam paths where
    suitable. Verify that different shield profiles can share a stack and that protection does
    not depend on which craft is controlled or whether the HUD is visible.
-3. **Blast adapter; future reentry support.** In the combat adapter, handle external blast and
-   fragment arrivals without double-charging layers. Report what is unsupported at high time
-   warp instead of silently changing protection. Reentry protection is deferred until KSA
-   provides a usable heating model; it is not a prerequisite for combat testing.
+3. **Blast and future reentry verification.** Verify a moving shield against the incoming
+   front at arrival and report what is unsupported at high time warp. Reentry protection is
+   deferred until KSA provides a usable heating model.
 4. **Special weapons and terrain feasibility.** Add the Transform nozzle flash and verify that
    the explosion occurs at the target on a clear shot and just outside the first active layer
    on an intercepted shot. Then add the Desintegrator's part removal and gas effect, and verify

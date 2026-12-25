@@ -80,10 +80,17 @@ internal static class ShieldSurfacePass
 			{
 				float4x4 inverseProjection = camera.VPInv.viewProjection;
 				bool dispatched = false;
+
+				// Nested walls blend back-to-front: outermost exit first, outermost entry last.
+				for (int i = Surfaces.Items.Count - 1; i >= 0; i--)
+					if (!Surfaces.Items[i].Marker) DrawSurface(Surfaces.Items[i], exitOnly: true);
 				foreach (Surface item in Surfaces.Items)
+					DrawSurface(item, exitOnly: false);
+
+				void DrawSurface(Surface item, bool exitOnly)
 				{
 					Tile tile = Bounds(camera, item.Centre, item.Radius * item.MaximumStretch, width, height);
-					if (tile.GroupsX <= 0 || tile.GroupsY <= 0) continue;
+					if (tile.GroupsX <= 0 || tile.GroupsY <= 0) return;
 					if (dispatched) StorageBarrier(__0);
 					float4 shapeTransform = ShapeTransform(item, out float xz, out float yz);
 					Push push = new()
@@ -95,7 +102,8 @@ internal static class ShieldSurfacePass
 						Colour = item.Colour,
 						Tile = new float4(tile.X, tile.Y, xz, yz),
 						FirstZone = zoneOffset + item.FirstZone,
-						ZoneCount = item.ZoneCount
+						ZoneCount = item.ZoneCount,
+						ExitOnly = exitOnly ? 1 : 0
 					};
 					_pipeline!.BindPipeline(__0, __1.ShaderSlot, default, default, push);
 					__0.Dispatch(tile.GroupsX, tile.GroupsY, 1);
@@ -237,7 +245,7 @@ internal static class ShieldSurfacePass
 	{
 		public float4x4 InverseProjection;
 		public float4 CentreRadius, ShapeTransform, Colour, Tile;
-		public int FirstZone, ZoneCount;
+		public int FirstZone, ZoneCount, ExitOnly;
 	}
 
 	private readonly record struct Tile(int X, int Y, int GroupsX, int GroupsY);

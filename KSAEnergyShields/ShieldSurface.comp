@@ -24,6 +24,7 @@ layout(push_constant) uniform Surface
 	vec4 tile;
 	int firstZone;
 	int zoneCount;
+	int exitOnly;
 } pc;
 
 vec3 unproject(vec2 uv, float z)
@@ -74,14 +75,19 @@ void main()
 	                      length((nearY - nearPoint) + max(0.0, closest) * (rayY - ray)));
 	float aa = clamp(0.6 * footprint / radius, 1e-5, 0.5);
 	float coverage = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, impact);
-	if (coverage <= 0.0) return;
 
 	float halfChord = sqrt(max(0.0, (1.0 - impact) * (1.0 + impact)));
 	float entry = (along - halfChord) * radius / scale;
 	float exit = (along + halfChord) * radius / scale;
-	bool entering = entry >= 0.0;
+	bool marker = pc.centreRadius.w < 0.0;
+	bool entering = pc.exitOnly == 0 && (!marker || entry >= 0.0);
 	float at = entering ? entry : exit;
 	if (!(at >= 0.0 && at < limit)) return;
+
+	// The entry pass owns the shared antialiased silhouette when both walls are in front.
+	if (pc.exitOnly != 0 && entry >= 0.0)
+		coverage *= 1.0 - smoothstep(1.0 - aa, 1.0, impact);
+	if (coverage <= 0.0) return;
 
 	vec3 sphereNormal = normalize(cross(direction, crossRay) + direction * (entering ? -halfChord : halfChord));
 	vec4 tint = pc.colour;
@@ -99,7 +105,7 @@ void main()
 	float rim = 1.0 - abs(dot(ray, normal));
 	float alpha = tint.a * coverage;
 	vec3 colour = tint.rgb;
-	if (pc.centreRadius.w >= 0.0)
+	if (!marker)
 		colour *= 0.22 + 0.78 * rim * rim;
 	else
 		alpha *= 1.0 - 0.5 * rim;

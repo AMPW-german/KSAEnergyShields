@@ -35,6 +35,12 @@ jobs:
         uses: ./tooling/ci/build-package
         with:
           csproj_path: KSAEnergyShields/KSAEnergyShields.csproj
+          mod_deps: >-
+            [{"owner":"${{ vars.KSARMORY_RELEASE_OWNER || 'LaurensDeV' }}","repo":"KSArmory"}]
+          test_command: |
+            dotnet build integrations/KSArmory/KSAEnergyShields.BeamAdapter.csproj -c "$CONFIGURATION"
+            test -f Release/KSAEnergyShields/KSAEnergyShields.BeamAdapter.dll
+            test ! -f Release/KSAEnergyShields/KSArmory.dll
 
   release:
     runs-on: ubuntu-latest

@@ -12,7 +12,7 @@ A [Kitten Space Agency](https://kittenspaceagency.com) (KSA) code mod built on
 - `KSAEnergyShields/Mod.cs` — StarMap entry point and bubble preview controls
 - `KSAEnergyShields/BubblePreview.cs` — craft-attached preview and hit animation host
 - `KSAEnergyShields/ShieldSurface.comp` — translucent, depth-aware sphere and ellipsoid rendering
-- `integrations/KSArmory/` — beam adapter assembly bundled inside the Energy Shields mod
+- `integrations/KSArmory/` — optional combat adapter bundled inside the Energy Shields mod
 - [Architecture plan](docs/PERRY-RHODAN-MOD-PLAN.md) — layered shields, KSArmory interoperability, and Perry Rhodan content
 - `tooling/` — KSAModTools submodule (MSBuild props/targets and CI actions)
 - `.github/workflows/build.yml` — CI: builds, packages and releases the mod
@@ -29,8 +29,10 @@ in your KSA mods folder (`StarMap/StarMap.API.dll`, override with `KSA_MODS_DIR`
 dotnet build -c Release -p:KSArmoryDll=/path/to/KSArmory.dll
 ```
 
-The build requires a KSArmory DLL with BeamDefense API v1. It packages the mod into
+The build requires a KSArmory DLL with `CombatDefense` v1 and `BeamDefense` v1. It packages the mod into
 `Release/KSAEnergyShields/` and copies it into your local KSA mods folder automatically.
+Set `CopyToLocalMods=false` to skip installation, or set `ModPackageDirectory` to
+stage the complete package in a different directory without replacing the default package.
 
 ## Bubble smoke test
 
@@ -63,7 +65,9 @@ the configured point patch and samples those same curves at the point's local re
 charge. The two sampled colors contribute RGB in proportion to their alphas, and the sum of
 their alphas, capped at `1`, sets the opacity. By default, Main is blue with `0.30` alpha at
 full charge; Hit is orange with alpha `1` at 10% remaining and `0` at empty and full.
-Both curves default to zero alpha at empty, leaving a transparent gap.
+Both curves default to zero alpha at empty, leaving a transparent gap. Each wall uses
+its own charge and opacity, so looking through a gap can reveal the opposite wall
+where the hull does not block it.
 
 ## Custom hit animations
 
@@ -90,9 +94,9 @@ unrefreshed hit remains available (up to 60 seconds). Use the supplied canvas du
 template can select or supply an effect without subclassing `BubblePreview`; part-backed
 shields are not implemented yet.
 
-## Beam interception smoke test
+## KSArmory interception
 
-Supply a KSArmory DLL that includes the `BeamDefense` API to build the complete test package:
+Supply a KSArmory DLL that includes both defense APIs to build the complete test package:
 
 ```sh
 dotnet build -c Release -p:CopyToLocalMods=false -p:KSArmoryDll=/path/to/KSArmory.dll
@@ -100,9 +104,25 @@ dotnet build -c Release -p:CopyToLocalMods=false -p:KSArmoryDll=/path/to/KSArmor
 
 Enable KSArmory and KSAEnergyShields in the same StarMap profile. The adapter is part of
 KSAEnergyShields; disable or remove the old `KSAEnergyShields.KSArmory` mod if present.
-KSArmory is an optional StarMap dependency, and the preview panel reports whether interception
-is active. The adapter is required at build time but only activates when KSArmory is loaded
-at runtime.
+KSArmory is an optional StarMap dependency. With no KSArmory, or an older build that
+only provides beam defense, the bubble is visual only. The preview panel reports the
+available combat support.
+
+Charged layers absorb damaging beams, incoming projectiles, and external blast and
+fragments. Each layer spends its local and total reserve before passing the remainder
+inward. A projectile that gets through retains only its remaining kinetic energy.
+An armed explosive stopped on contact detonates just outside the layer; an inert or
+unarmed round stops without a burst. The blast has to spend the shield's remaining
+charge separately. Outgoing projectiles, laser designation, paintball, stock collisions,
+and radiation dose and fallout do not spend shield charge.
+
+Area effects use one incoming patch per craft. Fragments, fireballs, and effects without
+a propagating air front are judged at detonation. An atmospheric pressure front on
+course to hit a shield outside the fireball is checked again when it reaches the
+moving craft. Later dents and shove use the residual charge without spending the
+shield reserve again.
+
+### Smoke test
 
 Spawn the bubble while controlling the target craft, then switch to a second craft with a
 YAL-1 turret. With paintball off and the simulation running, use the weapon's **FIRE** control,
@@ -118,10 +138,23 @@ not the laser-designator control.
    stops. Designation alone must not drain charge. With KSArmory disabled, the preview should
    still spawn and report visual-only mode.
 4. Replace the sphere with an oval at `2.0x` or more. Aim into the extended end at a spot the
-   sphere would not cover. The highlighted point patch should appear on the stretched shell.
+   sphere would not cover. View the highlighted point patch from both sides of the
+   stretched shell, keeping the hull out of the sightline.
 5. Make the shell opaque at its current charge, leaving the empty endpoints transparent.
-   An exhausted patch should still leave a gap. Add, edit, and remove points in both curves
-   and check that the appearance updates without respawning the bubble.
+   Look through an exhausted patch: the opposite wall should still be visible where the hull
+   does not occlude it. Add, edit, and remove points in both curves and check that the
+   appearance updates without respawning the bubble.
+6. Fire a gun through an extended end of the bubble with clear space behind it, then at
+   the hull. Check that the bubble stops both shots before the hull is touched. Add a
+   second layer and repeat at a depleted spot to check that the remaining load reaches it.
+7. Test a guided missile and an unguided rocket or dropped bomb. Compare a shield impact
+   with a timed or proximity burst outside the bubble. Check the reserve, hull damage,
+   and adjacent unshielded craft on the same blast. Repeat with paintball on and with
+   an outgoing shot from the shielded craft.
+8. In air, detonate a charge outside the fireball range of a moving shielded craft.
+   Check that the pressure drains charge when the front reaches the craft, not at
+   detonation, and that the subsequent hull dents do not drain it again. Repeat with
+   nuclear cloud visuals disabled.
 
 The preview supports up to four nested layers on one craft. A stack shares one shape
 (a sphere or an ellipsoid with independent stretches along craft X, Y and Z), so its layers
@@ -131,8 +164,7 @@ Point patches represent the same fraction of actual surface area on either shape
 (1–100% of its surface). The readout shows the point reserve at each layer's most recent
 contact. Local depletion halves every 8 simulated seconds; the total reserve recharges at
 0.5 MJ per simulated second after 2 seconds without absorption. These are test values.
-Only damaging optical beams are wired in; projectile hits, blast and generator parts are
-not implemented yet.
+Generator parts are not implemented yet.
 
 ## CI
 
@@ -145,6 +177,7 @@ To enable it, uncomment the `push`/`pull_request` triggers and set up:
 | `KSADLLRepo` (secret) | `owner/repo` of a private KSA DLL snapshot repo (game DLLs + `ksa-versions.csv` + `KsaNuGet.props`; KSAModTools' `scripts/update_ksa_dlls.py` generates one) |
 | `KSA_DLL_TOKEN` (secret) | PAT with read access to that repo — simpler alternative to the App below |
 | `APP_ID` + `APP_PRIVATE_KEY` (secrets) | GitHub App credentials for the DLL repo, alternative to `KSA_DLL_TOKEN` |
+| `KSARMORY_RELEASE_OWNER` (variable, optional) | GitHub owner of the `KSArmory` repository whose latest release supplies `KSArmory.dll`; defaults to `LaurensDeV`. The release must include the defense APIs. |
 | `SPACEDOCKUSERNAME` (variable) | your SpaceDock username |
 | `SPACEDOCKAUTH` (secret) | your SpaceDock API token |
 | `SPACEDOCK_ID` | set in `build.yml` — your mod's SpaceDock ID |
