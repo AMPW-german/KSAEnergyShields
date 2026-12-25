@@ -1,0 +1,9 @@
+{
+  "profiles": {
+    "StarMapStart": {
+      "commandName": "Executable",
+      "executablePath": "$(KSAModsDir)\\StarMap\\StarMap.exe",
+      "workingDirectory": "$(KSAModsDir)\\StarMap"
+    }
+  }
+}
