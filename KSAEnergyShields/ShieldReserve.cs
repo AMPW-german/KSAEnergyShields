@@ -2,15 +2,18 @@ using Brutal.Numerics;
 
 namespace KSAEnergyShields;
 
-internal sealed class ShieldReserve(double totalJoules, double pointJoules, double patchPercent)
+internal sealed class ShieldReserve(double totalJoules, double pointJoules, double patchPercent,
+                                    double localRecoveryDelaySeconds = ShieldReserve.DefaultLocalRecoveryDelaySeconds)
 {
 	internal const double RechargeJoulesPerSecond = 0.5e6;
 	internal const double RechargeDelaySeconds = 2.0;
+	internal const double DefaultLocalRecoveryDelaySeconds = 2.0;
 	internal const double LocalRecoveryHalfLifeSeconds = 8.0;
 	private const int SurfaceSampleCount = 2048;
 	private static readonly double3[] SurfaceSamples = CreateSurfaceSamples();
 
 	private readonly double[] _localDebt = new double[SurfaceSampleCount];
+	private readonly Int128[] _localLastAbsorptionEpoch = new Int128[SurfaceSampleCount];
 	private readonly double _patchCutoff = 1.0 - 2.0 * (patchPercent / 100.0);
 	private Int128? _lastEpoch;
 	private Int128? _lastAbsorptionEpoch;
@@ -18,6 +21,7 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 	internal double TotalJoules { get; } = totalJoules;
 	internal double PointJoules { get; } = pointJoules;
 	internal double PatchPercent { get; } = patchPercent;
+	internal double LocalRecoveryDelaySeconds { get; } = localRecoveryDelaySeconds;
 	internal double RemainingJoules { get; private set; } = totalJoules;
 	internal double TotalStress => Math.Clamp(RemainingJoules / TotalJoules, 0.0, 1.0);
 
@@ -33,9 +37,16 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 		_lastEpoch = epoch;
 		if (_lastAbsorptionEpoch is not { } lastHit) return;
 
-		double localRecovery = Math.Pow(0.5, Seconds(epoch - before) / LocalRecoveryHalfLifeSeconds);
+		double elapsed = Seconds(epoch - before);
+		double fullStepRecovery = Math.Pow(0.5, elapsed / LocalRecoveryHalfLifeSeconds);
 		for (int i = 0; i < _localDebt.Length; i++)
-			_localDebt[i] *= localRecovery;
+		{
+			if (_localDebt[i] == 0.0) continue;
+			double sinceReady = Seconds(epoch - _localLastAbsorptionEpoch[i]) - LocalRecoveryDelaySeconds;
+			if (sinceReady > 0.0)
+				_localDebt[i] *= sinceReady >= elapsed
+					? fullStepRecovery : Math.Pow(0.5, sinceReady / LocalRecoveryHalfLifeSeconds);
+		}
 
 		Int128 readyAt = lastHit + (Int128)(RechargeDelaySeconds * 1e9);
 		Int128 rechargeFrom = before > readyAt ? before : readyAt;
@@ -46,8 +57,13 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 	internal double LocalRemaining(double3 unitDirection)
 	{
 		(double debt, _) = Patch(unitDirection, default);
-		return Math.Max(0.0, PointJoules - debt);
+		return AvailableAtPoint(debt);
 	}
+
+	internal double FreshPointRemaining => AvailableAtPoint(0.0);
+
+	private double AvailableAtPoint(double debt)
+		=> Math.Min(RemainingJoules, Math.Max(0.0, PointJoules - debt));
 
 	internal double LocalStress(double3 unitDirection)
 		=> Math.Clamp(LocalRemaining(unitDirection) / PointJoules, 0.0, 1.0);
@@ -63,12 +79,15 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 
 		Span<int> patch = stackalloc int[SurfaceSampleCount];
 		(double debt, int count) = Patch(unitDirection, patch);
-		double absorbed = Math.Min(Math.Min(incidentJoules, RemainingJoules), PointJoules - debt);
+		double absorbed = Math.Min(incidentJoules, AvailableAtPoint(debt));
 		if (!(absorbed > 0.0) || count == 0) return 0.0;
 
 		double share = absorbed / count;
 		for (int i = 0; i < count; i++)
+		{
 			_localDebt[patch[i]] += share;
+			_localLastAbsorptionEpoch[patch[i]] = epoch;
+		}
 
 		RemainingJoules -= absorbed;
 		_lastAbsorptionEpoch = epoch;

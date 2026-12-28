@@ -12,6 +12,7 @@ public class KSAEnergyShields
 	private IDisposable? _beamRegistration;
 	private string _beamStatus = "Checking for KSArmory...";
 	private float _nextPatchPercent = 5f;
+	private float _nextPatchRecoveryDelay = (float)ShieldReserve.DefaultLocalRecoveryDelaySeconds;
 	private float _stretchX = 1f;
 	private float _stretchY = 1f;
 	private float _stretchZ = 1f;
@@ -62,11 +63,14 @@ public class KSAEnergyShields
 			}
 			if (ImGui.SliderFloat("New layer patch area (%)", ref _nextPatchPercent, 1f, 100f, "%.0f"))
 				_nextPatchPercent = float.IsFinite(_nextPatchPercent) ? Math.Clamp(_nextPatchPercent, 1f, 100f) : 5f;
+			if (ImGui.InputFloat("New layer patch recovery delay (s)", ref _nextPatchRecoveryDelay))
+				_nextPatchRecoveryDelay = float.IsFinite(_nextPatchRecoveryDelay)
+					? Math.Max(0f, _nextPatchRecoveryDelay) : (float)ShieldReserve.DefaultLocalRecoveryDelaySeconds;
 
             bool stretchChanged = false;
-			stretchChanged |= ImGui.SliderFloat("Bubble stretch along craft X", ref _stretchX, 1f, 4f, "%.1fx");
-            stretchChanged |= ImGui.SliderFloat("Bubble stretch along craft Y", ref _stretchY, 1f, 4f, "%.1fx");
-            stretchChanged |= ImGui.SliderFloat("Bubble stretch along craft Z", ref _stretchZ, 1f, 4f, "%.1fx");
+			stretchChanged |= ImGui.SliderFloat("Bubble stretch along craft X", ref _stretchX, 1f, 64f, "%.1fx");
+            stretchChanged |= ImGui.SliderFloat("Bubble stretch along craft Y", ref _stretchY, 1f, 64f, "%.1fx");
+            stretchChanged |= ImGui.SliderFloat("Bubble stretch along craft Z", ref _stretchZ, 1f, 64f, "%.1fx");
 			if (stretchChanged)
 			{
 				ShieldPreview.Active?.SetStretch(new double3(_stretchX, _stretchY, _stretchZ));
@@ -83,11 +87,12 @@ public class KSAEnergyShields
 					ShieldReserve reserve = layer.Reserve;
 					ImGui.Text($"Layer {i + 1} ({preview.Radius(layer):0.0} m): {reserve.RemainingJoules / 1e6:0.0} / {reserve.TotalJoules / 1e6:0.0} MJ");
 					double local = layer.LastPatchDirection is { } direction
-						? reserve.LocalRemaining(direction) : reserve.PointJoules;
-					ImGui.TextDisabled($"  Point: {local / 1e6:0.0} / {reserve.PointJoules / 1e6:0.0} MJ ({reserve.PatchPercent:0}% area)");
+						? reserve.LocalRemaining(direction) : reserve.FreshPointRemaining;
+					ImGui.TextDisabled($"  Point: {local / 1e6:0.0} / {reserve.PointJoules / 1e6:0.0} MJ " +
+						$"({reserve.PatchPercent:0}% area, {reserve.LocalRecoveryDelaySeconds:0.###} s delay)");
 				}
 				if (preview.Layers.Count < BubblePreview.MaxLayers && ImGui.Button("Add outer layer"))
-					preview.AddLayer(_nextPatchPercent, Universe.GetElapsedTime().Nanoseconds);
+					preview.AddLayer(_nextPatchPercent, _nextPatchRecoveryDelay, Universe.GetElapsedTime().Nanoseconds);
 				if (ImGui.Button("Remove bubble"))
 					ShieldPreview.Active = null;
 			}
@@ -97,7 +102,7 @@ public class KSAEnergyShields
 				{
 					var bubble = ShieldPreview.CreateBubble(controlled, new double3(_stretchX, _stretchY, _stretchZ),
 						_nextAnimation, _mainCurve, _hitCurve);
-					bubble.AddLayer(_nextPatchPercent, Universe.GetElapsedTime().Nanoseconds);
+					bubble.AddLayer(_nextPatchPercent, _nextPatchRecoveryDelay, Universe.GetElapsedTime().Nanoseconds);
 					ShieldPreview.Active = bubble;
 				}
 			}

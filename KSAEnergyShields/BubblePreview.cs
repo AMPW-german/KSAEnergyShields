@@ -7,10 +7,12 @@ namespace KSAEnergyShields;
 internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHitAnimation? animation,
                                     ShieldColorCurve mainCurve, ShieldColorCurve hitCurve)
 {
-	internal const int MaxLayers = 4;
-	internal const double LayerCapacityJoules = 10e6;
-	internal const double LayerPointJoules = 3e6;
-	private IShieldHitAnimation? _animation = animation;
+	internal const int MaxLayers = 8;
+    //internal const double LayerCapacityJoules = 10e12;
+    //internal const double LayerPointJoules = 6e12;
+    internal const double LayerCapacityJoules = 10e6;
+    internal const double LayerPointJoules = 3e6;
+    private IShieldHitAnimation? _animation = animation;
 	private readonly List<Layer> _layers = [];
 
 	public Vehicle Craft { get; } = craft;
@@ -19,10 +21,10 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 
 	internal void SetStretch(double3 stretch) => Shape = new ShieldShape(stretch);
 
-	internal void AddLayer(double patchPercent, Int128 epoch)
+	internal void AddLayer(double patchPercent, double localRecoveryDelaySeconds, Int128 epoch)
 	{
 		if (_layers.Count >= MaxLayers) return;
-		var layer = new Layer(_layers.Count, patchPercent);
+		var layer = new Layer(_layers.Count, patchPercent, localRecoveryDelaySeconds);
 		layer.Reserve.Advance(epoch);
 		_layers.Add(layer);
 	}
@@ -141,10 +143,10 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 	private float4 ColourAt(double charge)
 		=> ShieldColorCurve.Blend(mainCurve.Sample((float)charge), hitCurve.Sample((float)charge));
 
-	internal sealed class Layer(int index, double patchPercent)
+	internal sealed class Layer(int index, double patchPercent, double localRecoveryDelaySeconds)
 	{
 		internal int Index { get; } = index;
-		internal ShieldReserve Reserve { get; } = new(LayerCapacityJoules, LayerPointJoules, patchPercent);
+		internal ShieldReserve Reserve { get; } = new(LayerCapacityJoules, LayerPointJoules, patchPercent, localRecoveryDelaySeconds);
 		internal ShieldHitField Hits { get; } = new();
 		internal double3? LastPatchDirection { get; set; }
 	}

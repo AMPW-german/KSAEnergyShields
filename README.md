@@ -156,14 +156,20 @@ not the laser-designator control.
    detonation, and that the subsequent hull dents do not drain it again. Repeat with
    nuclear cloud visuals disabled.
 
-The preview supports up to four nested layers on one craft. A stack shares one shape
+The preview supports up to eight nested layers on one craft. A stack shares one shape
 (a sphere or an ellipsoid with independent stretches along craft X, Y and Z), so its layers
 stay nested as the craft rotates.
 Point patches represent the same fraction of actual surface area on either shape. Each new layer has
-10 MJ total capacity and 3 MJ around a contact, within the selected **New layer patch area**
-(1–100% of its surface). The readout shows the point reserve at each layer's most recent
-contact. Local depletion halves every 8 simulated seconds; the total reserve recharges at
-0.5 MJ per simulated second after 2 seconds without absorption. These are test values.
+10 TJ total capacity and 6 TJ nominal capacity around a contact, within the selected
+**New layer patch area** (1–100% of its surface). The readout shows the energy available
+at each layer's most recent contact, capped by the layer's remaining energy. Hits still
+deplete the local patch as well as the layer.
+
+**New layer patch recovery delay** defaults to 2 simulated seconds, or set it to 0 for
+immediate local recovery. Each hit that absorbs energy restarts the delay only in the
+affected area. After the delay, local depletion halves every 8 simulated seconds.
+Separately, the total reserve recharges at 0.5 MJ per simulated second after 2 seconds
+without absorption. These are test values.
 Generator parts are not implemented yet.
 
 ## CI

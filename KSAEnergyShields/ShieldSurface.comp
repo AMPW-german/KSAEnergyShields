@@ -91,15 +91,30 @@ void main()
 
 	vec3 sphereNormal = normalize(cross(direction, crossRay) + direction * (entering ? -halfChord : halfChord));
 	vec4 tint = pc.colour;
+	vec4 patchColour = pc.colour;
+	float patchTint = 0.0;
+	
 	for (int i = 0; i < pc.zoneCount; i++)
 	{
 		Zone zone = patches[pc.firstZone + i];
-		if (dot(sphereNormal, zone.directionCutoff.xyz) >= zone.directionCutoff.w)
+		float dotProduct = dot(sphereNormal, zone.directionCutoff.xyz);
+		float thisPatchTint = smoothstep(zone.directionCutoff.w, 1.0, dotProduct);
+	
+		if (zone.colour.a == 0.0 && thisPatchTint > 0.0)
 		{
-			tint = zone.colour;
-			break;
+			// Boosts tint to create a larger hole
+			patchTint = clamp(thisPatchTint * 2.0, 0.0, 1.0);
+			patchColour = zone.colour;
+		}
+		if (zone.colour.a * thisPatchTint > patchColour.a * patchTint && patchColour.a > 0.0)
+		{
+			patchTint = thisPatchTint;
+			patchColour = zone.colour;
 		}
 	}
+	
+	tint = mix(pc.colour, patchColour, patchTint);
+
 	if (tint.a <= 0.0) return;
 	vec3 normal = normalize(toSphere(sphereNormal));
 	float rim = 1.0 - abs(dot(ray, normal));

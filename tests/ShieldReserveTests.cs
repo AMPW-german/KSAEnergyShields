@@ -49,9 +49,27 @@ public sealed class ShieldReserveTests
 		var reserve = new ShieldReserve(5 * Mj, 3 * Mj, 5);
 
 		Assert.Equal(3 * Mj, reserve.Absorb(0, Front, 3 * Mj));
+		Assert.Equal(2 * Mj, reserve.LocalRemaining(Side));
 		Assert.Equal(2 * Mj, reserve.Absorb(0, Side, 3 * Mj));
-		Assert.Equal(3 * Mj, reserve.LocalRemaining(-Front));
+		Assert.Equal(0, reserve.LocalRemaining(-Front));
+		Assert.Equal(0, reserve.LocalStress(-Front));
 		Assert.Equal(0, reserve.Absorb(0, -Front, Mj));
+	}
+
+	[Fact]
+	public void LayerCapDoesNotAddOrEraseDepletionWhenLayerRecharges()
+	{
+		var reserve = new ShieldReserve(10 * Mj, 6 * Mj, 5, localRecoveryDelaySeconds: 100);
+		reserve.Absorb(0, Front, Mj);
+		reserve.Absorb(0, Side, 6 * Mj);
+		Assert.Equal(3 * Mj, reserve.LocalRemaining(Front));
+		Assert.Equal(3 * Mj, reserve.LocalRemaining(-Front));
+		Assert.Equal(0.5, reserve.LocalStress(-Front));
+
+		reserve.Advance(8 * Second);
+
+		Assert.Equal(5 * Mj, reserve.LocalRemaining(Front), 6);
+		Assert.Equal(6 * Mj, reserve.LocalRemaining(-Front));
 	}
 
 	[Fact]
@@ -86,18 +104,55 @@ public sealed class ShieldReserveTests
 	[Fact]
 	public void RecoveryUsesSimulationTimeAndOnlyThePartOfAStepAfterTheDelay()
 	{
-		var reserve = new ShieldReserve(10 * Mj, 3 * Mj, 5);
+		// A full-surface patch splits debt exactly, so the rejected hit cannot spend floating-point residue.
+		var reserve = new ShieldReserve(10 * Mj, 3 * Mj, 100, localRecoveryDelaySeconds: 4);
 		reserve.Absorb(Second, Front, 3 * Mj);
 		reserve.Advance(Second);
 		Assert.Equal(7 * Mj, reserve.RemainingJoules);
 		Assert.Equal(0, reserve.LocalRemaining(Front), 6);
 
+		Assert.Equal(0, reserve.Absorb(3 * Second, Front, Mj), 6);
 		reserve.Advance(4 * Second);
 		Assert.Equal(7.5 * Mj, reserve.RemainingJoules);
-		Assert.InRange(reserve.LocalRemaining(Front), 0.5 * Mj, 0.8 * Mj);
+		Assert.Equal(0, reserve.LocalRemaining(Front), 6);
 
-		reserve.Advance(9 * Second);
+		reserve.Advance(13 * Second);
 		Assert.Equal(10 * Mj, reserve.RemainingJoules);
 		Assert.Equal(1.5 * Mj, reserve.LocalRemaining(Front), 6);
+	}
+
+	[Fact]
+	public void ZeroLocalDelayRecoversImmediately()
+	{
+		var reserve = new ShieldReserve(10 * Mj, 3 * Mj, 5, localRecoveryDelaySeconds: 0);
+		reserve.Absorb(0, Front, 3 * Mj);
+
+		reserve.Advance(8 * Second);
+
+		Assert.Equal(1.5 * Mj, reserve.LocalRemaining(Front), 6);
+	}
+
+	[Fact]
+	public void SecondHitRestartsDelayOnlyWhereThePatchesOverlap()
+	{
+		var overlapping = new ShieldReserve(10 * Mj, 3 * Mj, 10);
+		var separate = new ShieldReserve(10 * Mj, 3 * Mj, 10);
+		double angle = double.DegreesToRadians(30);
+		double3 nearby = new(Math.Cos(angle), Math.Sin(angle), 0);
+		overlapping.Absorb(0, Front, Mj);
+		separate.Absorb(0, Front, Mj);
+		overlapping.Absorb(8 * Second, nearby, Mj);
+		separate.Absorb(8 * Second, -Front, Mj);
+		double overlappingBefore = overlapping.LocalRemaining(Front);
+		double separateBefore = separate.LocalRemaining(Front);
+
+		overlapping.Advance(10 * Second);
+		separate.Advance(10 * Second);
+
+		double overlapRecovery = overlapping.LocalRemaining(Front) - overlappingBefore;
+		double separateRecovery = separate.LocalRemaining(Front) - separateBefore;
+		Assert.True(overlapRecovery > 0.0);
+		Assert.True(overlapRecovery < separateRecovery);
+		Assert.Equal(Mj * (Math.Pow(0.5, 6.0 / 8.0) - 0.5), separateRecovery, 6);
 	}
 }
