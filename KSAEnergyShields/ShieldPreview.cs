@@ -11,8 +11,29 @@ public readonly record struct PreviewSweepContact(Vehicle Craft, double Fraction
 public static class ShieldPreview
 {
 	private static readonly Dictionary<string, Func<Vehicle, IShieldHitAnimation>> Animations = new(StringComparer.Ordinal);
-	internal static BubblePreview? Active { get; set; }
+	private static readonly List<BubblePreview> Bubbles = [];
+	internal static IReadOnlyList<BubblePreview> ActiveBubbles => Bubbles;
 	internal static IEnumerable<string> AnimationIds => Animations.Keys;
+
+	internal static BubblePreview? ForCraft(Vehicle craft)
+	{
+		foreach (BubblePreview bubble in Bubbles)
+			if (ReferenceEquals(bubble.Craft, craft)) return bubble;
+		return null;
+	}
+
+	internal static bool Add(BubblePreview bubble)
+	{
+		if (bubble.Craft.IsDisposed || ForCraft(bubble.Craft) is not null) return false;
+		Bubbles.Add(bubble);
+		return true;
+	}
+
+	internal static void Remove(BubblePreview bubble) => Bubbles.Remove(bubble);
+
+	internal static void PruneDisposed() => Bubbles.RemoveAll(static bubble => bubble.Craft.IsDisposed);
+
+	internal static void Clear() => Bubbles.Clear();
 
 	public static IDisposable RegisterHitAnimation(string id, Func<Vehicle, IShieldHitAnimation> factory)
 	{
@@ -55,20 +76,23 @@ public static class ShieldPreview
 	public static IEnumerable<PreviewContact> FindEntries(Vehicle? source, double3 originEcl,
 	                                                      double3 unitDirectionEcl, double reachMetres)
 	{
-		if (Active is not { } preview || preview.Craft.IsDisposed || ReferenceEquals(source, preview.Craft))
-			yield break;
-
-		Vehicle craft = preview.Craft;
-		doubleQuat asmbToEcl = craft.Asmb2Ego;
-		doubleQuat eclToAsmb = asmbToEcl.Inverse();
-		double3 fromCentre = eclToAsmb * (originEcl - craft.GetPositionEcl()) - craft.MassToGeometryAsmb;
-		double3 directionAsmb = eclToAsmb * unitDirectionEcl;
-		for (int i = preview.Layers.Count - 1; i >= 0; i--)
+		foreach (BubblePreview preview in Bubbles)
 		{
-			BubblePreview.Layer layer = preview.Layers[i];
-			if (preview.Shape.TryEntry(fromCentre, directionAsmb, preview.Radius(layer), reachMetres,
-			                           out double distance, out double3 normalAsmb))
-				yield return new PreviewContact(craft, distance, asmbToEcl * normalAsmb, layer);
+			Vehicle craft = preview.Craft;
+			if (craft.IsDisposed || ReferenceEquals(source, craft)) continue;
+
+			doubleQuat asmbToEcl = craft.Asmb2Ego;
+			doubleQuat eclToAsmb = asmbToEcl.Inverse();
+			double3 fromCentre = eclToAsmb * (originEcl - craft.GetPositionEcl()) - craft.MassToGeometryAsmb;
+			double3 directionAsmb = eclToAsmb * unitDirectionEcl;
+			for (int i = preview.Layers.Count - 1; i >= 0; i--)
+			{
+				BubblePreview.Layer layer = preview.Layers[i];
+				if (preview.Shape.TryEntry(fromCentre, directionAsmb, preview.Radius(layer), reachMetres,
+				                           out double distance, out double3 normalAsmb))
+					yield return new PreviewContact(craft, distance, asmbToEcl * normalAsmb,
+						new LayerContact(preview, layer));
+			}
 		}
 	}
 
@@ -76,28 +100,33 @@ public static class ShieldPreview
 		Vehicle? source, Vehicle? target, double3 startEcl, double3 stepEcl, double startOffsetSeconds,
 		double durationSeconds)
 	{
-		if (Active is not { } preview || preview.Craft.IsDisposed || ReferenceEquals(source, preview.Craft)
-		    || (target is not null && !ReferenceEquals(target, preview.Craft)))
-			yield break;
-
-		Vehicle craft = preview.Craft;
-		doubleQuat asmbToEcl = craft.Asmb2Ego;
-		doubleQuat eclToAsmb = asmbToEcl.Inverse();
-		double3 fromCentre = eclToAsmb * (startEcl - craft.GetPositionEcl()) - craft.MassToGeometryAsmb;
-		double3 step = eclToAsmb * stepEcl;
-		double3 velocity = eclToAsmb * craft.GetVelocityEcl();
-		for (int i = preview.Layers.Count - 1; i >= 0; i--)
+		foreach (BubblePreview preview in Bubbles)
 		{
-			BubblePreview.Layer layer = preview.Layers[i];
-			if (preview.Shape.TrySweepEntry(fromCentre, step, velocity, startOffsetSeconds, durationSeconds,
-			                                preview.Radius(layer), out double fraction, out double3 normalAsmb))
-				yield return new PreviewSweepContact(craft, fraction, asmbToEcl * normalAsmb, layer);
+			Vehicle craft = preview.Craft;
+			if (craft.IsDisposed || ReferenceEquals(source, craft)
+			    || (target is not null && !ReferenceEquals(target, craft))) continue;
+
+			doubleQuat asmbToEcl = craft.Asmb2Ego;
+			doubleQuat eclToAsmb = asmbToEcl.Inverse();
+			double3 fromCentre = eclToAsmb * (startEcl - craft.GetPositionEcl()) - craft.MassToGeometryAsmb;
+			double3 step = eclToAsmb * stepEcl;
+			double3 velocity = eclToAsmb * craft.GetVelocityEcl();
+			for (int i = preview.Layers.Count - 1; i >= 0; i--)
+			{
+				BubblePreview.Layer layer = preview.Layers[i];
+				if (preview.Shape.TrySweepEntry(fromCentre, step, velocity, startOffsetSeconds, durationSeconds,
+				                                preview.Radius(layer), out double fraction, out double3 normalAsmb))
+					yield return new PreviewSweepContact(craft, fraction, asmbToEcl * normalAsmb,
+						new LayerContact(preview, layer));
+			}
 		}
 	}
 
 	public static double ProjectedArea(object token, double3 alongEcl)
 	{
-		if (Active is not { } preview || token is not BubblePreview.Layer layer) return 0.0;
+		if (token is not LayerContact contact || !IsCurrent(contact)) return 0.0;
+		BubblePreview preview = contact.Bubble;
+		BubblePreview.Layer layer = contact.Layer;
 		double length = Math.Sqrt(double3.Dot(alongEcl, alongEcl));
 		if (!(length > 0.0)) return 0.0;
 		double3 unitAsmb = preview.Craft.Asmb2Ego.Inverse() * (alongEcl / length);
@@ -109,10 +138,14 @@ public static class ShieldPreview
 
 	public static double Absorb(object token, Int128 epoch, double incidentJoules, double3 outwardNormalEcl)
 	{
-		if (Active is not { } preview || preview.Craft.IsDisposed || token is not BubblePreview.Layer layer
-		    || layer.Index >= preview.Layers.Count || !ReferenceEquals(preview.Layers[layer.Index], layer))
-			return 0.0;
-
-		return preview.Absorb(layer, epoch, incidentJoules, outwardNormalEcl);
+		if (token is not LayerContact contact || !IsCurrent(contact)) return 0.0;
+		return contact.Bubble.Absorb(contact.Layer, epoch, incidentJoules, outwardNormalEcl);
 	}
+
+	private static bool IsCurrent(LayerContact contact)
+		=> Bubbles.Contains(contact.Bubble) && !contact.Bubble.Craft.IsDisposed
+		   && contact.Layer.Index < contact.Bubble.Layers.Count
+		   && ReferenceEquals(contact.Bubble.Layers[contact.Layer.Index], contact.Layer);
+
+	private readonly record struct LayerContact(BubblePreview Bubble, BubblePreview.Layer Layer);
 }

@@ -16,7 +16,7 @@ internal static class ShieldSurfacePass
 {
 	private const string HarmonyId = "ampw.ksaenergyshields.surface";
 	private const int GroupSize = 8;
-	private const int ZonesPerFrame = BubblePreview.MaxLayers * ShieldHitField.MaximumHits;
+	private const int InitialZonesPerFrame = BubblePreview.MaxLayers * ShieldHitField.MaximumHits;
 	private static readonly Canvas Surfaces = new();
 	private static Harmony? _harmony;
 	private static ComputePipelineWrapper? _pipeline;
@@ -24,6 +24,7 @@ internal static class ShieldSurfacePass
 	private static BufferEx? _zonesBuffer;
 	private static MappedMemory? _zonesMemory;
 	private static int _framesInFlight;
+	private static int _zonesPerFrame;
 	private static bool _failed;
 
 	internal static void Install()
@@ -55,7 +56,7 @@ internal static class ShieldSurfacePass
 	private static void BeforeBloom(CommandBuffer __0, IViewport __1, int __2)
 	{
 		if (_failed || !ReferenceEquals(__1, Program.MainViewport)
-		    || ShieldPreview.Active is not { Craft.IsDisposed: false } bubble) return;
+		    || ShieldPreview.ActiveBubbles.Count == 0) return;
 
 		try
 		{
@@ -64,13 +65,15 @@ internal static class ShieldSurfacePass
 			int width = (int)target.Extent.Width, height = (int)target.Extent.Height;
 			if (width <= 0 || height <= 0) return;
 
-			bubble.CollectSurfaces(camera, Surfaces);
+			foreach (BubblePreview bubble in ShieldPreview.ActiveBubbles)
+				if (!bubble.Craft.IsDisposed)
+					bubble.CollectSurfaces(camera, Surfaces);
 			if (Surfaces.Items.Count == 0) return;
-			EnsurePipeline(colour, depth);
+			EnsurePipeline(colour, depth, Surfaces.Zones.Count);
 			// The GPU can still be reading the patch data for earlier frames.
 			int frame = __2 % _framesInFlight;
-			int zoneOffset = frame * ZonesPerFrame;
-			CollectionsMarshal.AsSpan(Surfaces.Zones).CopyTo(_zonesMemory!.Value.AsSpan<Zone>().Slice(zoneOffset, ZonesPerFrame));
+			int zoneOffset = frame * _zonesPerFrame;
+			CollectionsMarshal.AsSpan(Surfaces.Zones).CopyTo(_zonesMemory!.Value.AsSpan<Zone>().Slice(zoneOffset, _zonesPerFrame));
 
 			Span<VkImageMemoryBarrier2> images = stackalloc VkImageMemoryBarrier2[1];
 			BarrierBatch prepare = new(images);
@@ -129,9 +132,11 @@ internal static class ShieldSurfacePass
 		}
 	}
 
-	private static void EnsurePipeline(IRenderImage colour, IRenderImage depth)
+	private static void EnsurePipeline(IRenderImage colour, IRenderImage depth, int requiredZones)
 	{
-		if (_pipeline is not null && ReferenceEquals(_colour, colour) && ReferenceEquals(_depth, depth)) return;
+		if (_pipeline is not null && ReferenceEquals(_colour, colour) && ReferenceEquals(_depth, depth)
+		    && _zonesPerFrame >= requiredZones) return;
+		int previousCapacity = _zonesPerFrame;
 		ReleasePipeline();
 		if (!ModLibrary.TryGet<ShaderReference>("KSAEnergyShieldsSurface", out var shader) || shader is null)
 			throw new InvalidOperationException("KSAEnergyShieldsSurface shader asset not found.");
@@ -139,11 +144,16 @@ internal static class ShieldSurfacePass
 		if (typeof(Renderer).GetProperty("Allocator")?.GetValue(renderer) is not IBufferAllocator allocator)
 			throw new InvalidOperationException("No renderer buffer allocator is available.");
 		_framesInFlight = Math.Max(renderer.MaxFramesInFlight, 1);
+		int requiredCapacity = Math.Max(InitialZonesPerFrame, requiredZones);
+		int grownCapacity = previousCapacity > 0 && requiredZones > previousCapacity
+			? (previousCapacity <= int.MaxValue / 2 ? previousCapacity * 2 : requiredZones)
+			: previousCapacity;
+		_zonesPerFrame = Math.Max(requiredCapacity, grownCapacity);
 		BufferEx zonesBuffer = allocator.CreateBuffer(new BufferEx.CreateInfo
 		{
 			Name = "Energy shield patches",
 			BufferUsage = VkBufferUsageFlags.StorageBufferBit,
-			BufferSize = ByteSize.Of<Zone>(_framesInFlight * ZonesPerFrame),
+			BufferSize = ByteSize.Of<Zone>(_framesInFlight * _zonesPerFrame),
 			AllocRequiredProperties = VkMemoryPropertyFlags.HostVisibleBit | VkMemoryPropertyFlags.HostCoherentBit
 		});
 		_zonesBuffer = zonesBuffer;
@@ -177,6 +187,7 @@ internal static class ShieldSurfacePass
 		_zonesBuffer = null;
 		_pipeline = null;
 		_colour = _depth = null;
+		_zonesPerFrame = 0;
 	}
 
 	private static void StorageBarrier(CommandBuffer commands)

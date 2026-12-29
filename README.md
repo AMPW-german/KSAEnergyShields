@@ -39,14 +39,16 @@ stage the complete package in a different directory without replacing the defaul
 Build with `dotnet build -c Release -p:CopyToLocalMods=false -p:KSArmoryDll=/path/to/KSArmory.dll`
 to stage the mod under `Release/KSAEnergyShields/` without replacing the installed copy. Enable the mod in a KSA
 profile launched through StarMap. In flight, open **Energy Shields Preview** and click
-**Spawn bubble on controlled craft**. At `1.0x` the bubble is spherical. To preview an oval,
-increase **Bubble stretch along craft X** before spawning. Orbit the camera and move it
-through the shell: its rim should stay smooth, the craft should remain visible under the tint,
-and from inside the far wall should still be visible where the hull does not occlude it.
+**Spawn bubble on [craft]**. Each vehicle can have its own bubble and shield charge. At `1.0x`
+the bubble is spherical. Set the new-bubble stretch before spawning, then expand that craft's
+shield entry to edit its shape or add layers. Orbit the camera and move it through the shell:
+its rim should stay smooth, the craft should remain visible under the tint, and from inside the
+far wall should still be visible where the hull does not occlude it.
 Open **Main color curve** and change the full-charge RGBA to check that alpha `0` hides
 the shell and alpha `1` makes it opaque. Repeat with a stretched layer and with the HUD
-hidden. The oval's long axis should rotate with the craft. Click **Remove bubble** to clear it,
-or leave flight and verify that a disposed craft's bubble does not reappear.
+hidden. The oval's long axis should rotate with the craft. Spawn bubbles on two vehicles and
+verify both remain active; remove one and confirm the other's shield remains. Leave flight and
+verify that a disposed craft's bubble does not reappear.
 
 When KSArmory is disabled or unavailable at runtime, this preview is visual only. In the
 main viewport the shader intersects the camera rays with the world-space shield directly,
