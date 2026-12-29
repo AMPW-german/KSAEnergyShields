@@ -36,6 +36,7 @@ internal sealed class ShieldColorCurve(params ShieldColorCurve.Point[] points)
 
 	internal void Edit(int index, float charge, float4 colour)
 	{
+		if (index == 0) colour.W = 0f;
 		if (index > 0 && index < _points.Count - 1 && float.IsFinite(charge))
 			charge = Math.Clamp(charge, float.BitIncrement(_points[index - 1].Charge),
 				float.BitDecrement(_points[index + 1].Charge));

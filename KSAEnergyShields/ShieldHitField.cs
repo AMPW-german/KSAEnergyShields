@@ -13,18 +13,22 @@ internal sealed class ShieldHitField
 
 	internal IReadOnlyList<Hit> Hits => _hits;
 
-	internal void Add(double3 areaDirection, double energyJoules, long atTicks)
+	internal void Add(double3 areaDirection, double energyJoules, long atTicks, ShieldReserve? patchReserve = null)
 	{
 		if (!(energyJoules > 0.0) || !double.IsFinite(energyJoules)) return;
-		areaDirection = Unit(areaDirection);
+		if (patchReserve is null) areaDirection = Unit(areaDirection);
 
 		for (int i = 0; i < _hits.Count; i++)
 		{
 			Hit old = _hits[i];
-			if (double3.Dot(old.AreaDirection, areaDirection) < MergeCosine) continue;
+			// Only animation markers can move: patch colours sample the reserve at the contact.
+			if (patchReserve is null
+				? double3.Dot(old.AreaDirection, areaDirection) < MergeCosine
+				: !old.AreaDirection.Equals(areaDirection)) continue;
 
 			double energy = Math.Min(old.EnergyJoules + energyJoules, 50e6);
-			double3 centre = Unit(old.AreaDirection * old.EnergyJoules + areaDirection * energyJoules);
+			double3 centre = patchReserve is null
+				? Unit(old.AreaDirection * old.EnergyJoules + areaDirection * energyJoules) : old.AreaDirection;
 			_hits[i] = new Hit(centre, energy, Math.Max(old.AtTicks, atTicks));
 			return;
 		}
@@ -32,18 +36,27 @@ internal sealed class ShieldHitField
 		if (_hits.Count == MaximumHits)
 		{
 			int faintest = 0;
+			double Score(Hit hit) => patchReserve is null ? hit.EnergyJoules : 1.0 - patchReserve.LocalStress(hit.AreaDirection);
+			double score = Score(_hits[0]);
 			for (int i = 1; i < _hits.Count; i++)
-				if (_hits[i].EnergyJoules < _hits[faintest].EnergyJoules) faintest = i;
+			{
+				double candidate = Score(_hits[i]);
+				if (candidate >= score) continue;
+				faintest = i;
+				score = candidate;
+			}
+			if (patchReserve is not null && 1.0 - patchReserve.LocalStress(areaDirection) < score) return;
 			_hits.RemoveAt(faintest);
 		}
 
 		_hits.Add(new Hit(areaDirection, Math.Min(energyJoules, 50e6), atTicks));
 	}
 
-	internal void Prune(long nowTicks, double lifetimeSeconds)
+	internal void Prune(long nowTicks, double lifetimeSeconds, ShieldReserve? patchReserve = null)
 	{
 		long lifetime = (long)(lifetimeSeconds * System.Diagnostics.Stopwatch.Frequency);
-		_hits.RemoveAll(hit => nowTicks - hit.AtTicks > lifetime);
+		_hits.RemoveAll(hit => nowTicks - hit.AtTicks > lifetime
+			&& (patchReserve is null || patchReserve.LocalStress(hit.AreaDirection) > 0.0));
 	}
 
 	private static double3 Unit(double3 value) => value / Math.Sqrt(double3.Dot(value, value));

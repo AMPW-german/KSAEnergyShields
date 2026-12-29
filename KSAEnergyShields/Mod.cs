@@ -134,8 +134,10 @@ public class KSAEnergyShields
 				if (ImGui.SmallButton("Remove")) remove = i;
 			}
 			else
-				ImGui.TextDisabled(i == 0 ? "Empty (0%)" : "Full (100%)");
-			bool colourChanged = ImGui.ColorEdit4("RGBA", ref colour, ImGuiColorEditFlags.AlphaBar);
+				ImGui.TextDisabled(i == 0 ? "Empty (0%, transparent)" : "Full (100%)");
+			bool colourChanged = i == 0
+				? ImGui.ColorEdit4("RGB", ref colour, ImGuiColorEditFlags.NoAlpha)
+				: ImGui.ColorEdit4("RGBA", ref colour, ImGuiColorEditFlags.AlphaBar);
 			if (changed || colourChanged)
 				curve.Edit(i, changed ? percent / 100f : point.Charge, colour);
 			ImGui.PopID();

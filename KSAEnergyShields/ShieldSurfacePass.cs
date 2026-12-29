@@ -68,7 +68,8 @@ internal static class ShieldSurfacePass
 			if (Surfaces.Items.Count == 0) return;
 			EnsurePipeline(colour, depth);
 			// The GPU can still be reading the patch data for earlier frames.
-			int zoneOffset = __2 % _framesInFlight * ZonesPerFrame;
+			int frame = __2 % _framesInFlight;
+			int zoneOffset = frame * ZonesPerFrame;
 			CollectionsMarshal.AsSpan(Surfaces.Zones).CopyTo(_zonesMemory!.Value.AsSpan<Zone>().Slice(zoneOffset, ZonesPerFrame));
 
 			Span<VkImageMemoryBarrier2> images = stackalloc VkImageMemoryBarrier2[1];
@@ -250,7 +251,7 @@ internal static class ShieldSurfacePass
 
 	private readonly record struct Tile(int X, int Y, int GroupsX, int GroupsY);
 	[StructLayout(LayoutKind.Sequential)]
-	internal readonly record struct Zone(float4 DirectionCutoff, float4 Colour);
+	internal readonly record struct Zone(float4 DirectionRadiusSquared, float4 Colour);
 
 	internal readonly record struct Surface(double3 Centre, double Radius, double3 AxisX, double3 AxisY, double3 AxisZ,
 	                                        double3 Stretch, float4 Colour, bool Marker, int FirstZone = 0, int ZoneCount = 0)

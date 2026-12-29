@@ -33,6 +33,17 @@ public sealed class ShieldReserveTests
 	}
 
 	[Fact]
+	public void ExhaustedPatchHasZeroVisualChargeDespitePositiveRoundoff()
+	{
+		var reserve = new ShieldReserve(10 * Mj, 3 * Mj, 5);
+
+		reserve.Absorb(0, Front, 3 * Mj);
+
+		Assert.True(reserve.LocalRemaining(Front) > 0.0);
+		Assert.Equal(0.0, reserve.LocalStress(Front));
+	}
+
+	[Fact]
 	public void HalfTotalReserveHasHalfLayerStress()
 	{
 		var reserve = new ShieldReserve(10 * Mj, 3 * Mj, 5);

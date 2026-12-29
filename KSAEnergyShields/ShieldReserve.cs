@@ -66,7 +66,11 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 		=> Math.Min(RemainingJoules, Math.Max(0.0, PointJoules - debt));
 
 	internal double LocalStress(double3 unitDirection)
-		=> Math.Clamp(LocalRemaining(unitDirection) / PointJoules, 0.0, 1.0);
+	{
+		double fraction = LocalRemaining(unitDirection) / PointJoules;
+		// Splitting and summing patch debt can leave positive roundoff at exhaustion.
+		return fraction <= 1e-12 ? 0.0 : Math.Min(fraction, 1.0);
+	}
 
 	internal double Absorb(Int128 epoch, double3 unitDirection, double incidentJoules)
 	{

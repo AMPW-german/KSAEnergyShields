@@ -70,4 +70,14 @@ public sealed class ShieldColorCurveTests
 		Assert.Equal(main.Sample(1f), ShieldColorCurve.Blend(main.Sample(1f), hit.Sample(1f)));
 		Assert.Equal(0.3f, main.Sample(1f).W);
 	}
+
+	[Fact]
+	public void EditingEmptyColourCannotMakeItOpaque()
+	{
+		ShieldColorCurve curve = ShieldColorCurve.CreateMain();
+
+		curve.Edit(0, 0f, new float4(1f, 0.5f, 0f, 1f));
+
+		Assert.Equal(new float4(1f, 0.5f, 0f, 0f), curve.Sample(0f));
+	}
 }

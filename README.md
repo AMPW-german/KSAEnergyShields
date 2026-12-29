@@ -56,18 +56,24 @@ Reentry protection is deferred until a usable KSA heating model exists.
 ## Shield color curves
 
 The **Main color curve** and **Hit color curve** map remaining charge to RGBA. Add or remove
-interior points to change the number of linear segments. Each point has an RGBA editor;
-interior points also have a charge slider. Edits apply immediately and carry over to new
-bubbles during the session.
+interior points to change the number of linear segments. Each point has a color editor;
+interior points also have a charge slider. Empty points have fixed zero alpha. Edits apply
+immediately and carry over to new bubbles during the session.
 
-Each layer samples both curves at its total remaining charge. The default hit effect fills
-the configured point patch and samples those same curves at the point's local remaining
-charge. The two sampled colors contribute RGB in proportion to their alphas, and the sum of
+Each layer samples both curves at its total remaining charge. The default hit effect samples
+those same curves at the contact's local remaining charge. The two sampled colors
+contribute RGB in proportion to their alphas, and the sum of
 their alphas, capped at `1`, sets the opacity. By default, Main is blue with `0.30` alpha at
 full charge; Hit is orange with alpha `1` at 10% remaining and `0` at empty and full.
-Both curves default to zero alpha at empty, leaving a transparent gap. Each wall uses
-its own charge and opacity, so looking through a gap can reveal the opposite wall
-where the hull does not block it.
+Default patches stay centered on their contacts. Overlapping charged patches smoothly
+blend their curve samples in premultiplied color. A depleted patch has a fully transparent
+core and a feathered edge, even when it overlaps another patch. Each wall uses its own
+charge and opacity, so a gap can reveal another layer or the opposite wall where the hull
+does not block it. The visible patch is a circle in a 2D texture projection centered at
+the contact and corrected for the shield's stretch. Its radius is fitted to the requested
+surface area: 50% covers roughly half the shell, including the feathered edge. The stamp
+stays fixed on the surface as the camera moves and can wrap around the shell. The reserve
+still uses its original equal-area patches.
 
 ## Custom hit animations
 
@@ -137,13 +143,16 @@ not the laser-designator control.
 3. Stop firing and watch the layers recover in simulated time. Pause to check that recharge
    stops. Designation alone must not drain charge. With KSArmory disabled, the preview should
    still spawn and report visual-only mode.
-4. Replace the sphere with an oval at `2.0x` or more. Aim into the extended end at a spot the
-   sphere would not cover. View the highlighted point patch from both sides of the
-   stretched shell, keeping the hull out of the sightline.
-5. Make the shell opaque at its current charge, leaving the empty endpoints transparent.
-   Look through an exhausted patch: the opposite wall should still be visible where the hull
-   does not occlude it. Add, edit, and remove points in both curves and check that the
-   appearance updates without respawning the bubble.
+4. Set **New layer patch area** to 50% and spawn a thin, stretched shield. Check that
+   a patch on the flank and a patch near the extended end each reach half the shell,
+   including the feathered edge. Orbit the view to check that the zone stays fixed on
+   the surface instead of shrinking at an oblique angle.
+5. Make the shell opaque at its current charge. On three layers, line up exhausted
+   patches and look through their cores; any intact wall behind them should still be visible
+   where the hull does not occlude it. Overlap patches at different local charges and check
+   for smooth color transitions with no fill inside depleted cores. Repeat contacts at one
+   spot and check that its core stays clear until recovery. Add, edit, and remove points in
+   both curves and check that the appearance updates without respawning the bubble.
 6. Fire a gun through an extended end of the bubble with clear space behind it, then at
    the hull. Check that the bubble stops both shots before the hull is touched. Add a
    second layer and repeat at a depleted spot to check that the remaining load reaches it.

@@ -47,8 +47,9 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 		if (absorbed > 0.0)
 		{
 			long now = Stopwatch.GetTimestamp();
-			layer.Hits.Prune(now, HitLifetimeSeconds);
-			layer.Hits.Add(areaDirection, absorbed, now);
+			ShieldReserve? patchReserve = _animation is null ? layer.Reserve : null;
+			layer.Hits.Prune(now, HitLifetimeSeconds, patchReserve);
+			layer.Hits.Add(areaDirection, absorbed, now, patchReserve);
 		}
 		return absorbed;
 	}
@@ -86,21 +87,17 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 			int first = canvas.Zones.Count;
 			if (_animation is null)
 			{
-				layer.Hits.Prune(now, HitLifetimeSeconds);
-				float cutoff = (float)(1.0 - 2.0 * layer.Reserve.PatchPercent / 100.0);
-				Span<(double Charge, ShieldSurfacePass.Zone Zone)> zones =
-					stackalloc (double, ShieldSurfacePass.Zone)[layer.Hits.Hits.Count];
-				int i = 0;
+				layer.Hits.Prune(now, HitLifetimeSeconds, layer.Reserve);
 				foreach (ShieldHitField.Hit hit in layer.Hits.Hits)
 				{
 					double charge = layer.Reserve.LocalStress(hit.AreaDirection);
-					double3 direction = Craft.Asmb2Ego * Shape.ParameterFromEqualArea(hit.AreaDirection);
-					zones[i++] = (charge, new ShieldSurfacePass.Zone(
-						new float4((float)direction.X, (float)direction.Y, (float)direction.Z, cutoff), ColourAt(charge)));
+					ShieldShape.PatchStamp stamp = Shape.GetPatchStamp(hit.AreaDirection, layer.Reserve.PatchPercent);
+					double3 direction = Craft.Asmb2Ego * stamp.Parameter;
+					// Negative alpha encodes depletion independently of editable curve samples.
+					float4 colour = charge == 0.0 ? new float4(0f, 0f, 0f, -1f) : ColourAt(charge);
+					canvas.Zones.Add(new ShieldSurfacePass.Zone(
+						new float4((float)direction.X, (float)direction.Y, (float)direction.Z, (float)stamp.RadiusSquared), colour));
 				}
-				zones.Sort(static (left, right) => left.Charge.CompareTo(right.Charge));
-				foreach (var zone in zones)
-					canvas.Zones.Add(zone.Zone);
 			}
 
 			canvas.Items.Add(new ShieldSurfacePass.Surface(centreEgo, Radius(layer), axisX, axisY, axisZ,

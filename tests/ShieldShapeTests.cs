@@ -135,6 +135,53 @@ public sealed class ShieldShapeTests
 		Assert.Equal(direction, shape.ParameterFromEqualArea(direction));
 	}
 
+	[Theory]
+	[InlineData(1, 32, 64, 0.5)]
+	[InlineData(64, 32, 1, 0.5)]
+	[InlineData(1, 32, 64, 0.2)]
+	[InlineData(64, 1, 32, 0.8)]
+	public void RoundStampCoversApproximatelyTheRequestedAreaOnThinShields(double x, double y, double z, double fraction)
+	{
+		var shape = new ShieldShape(new double3(x, y, z));
+		double3 hit = shape.EqualAreaDirection(new double3(0.6, 0.8 * Math.Cos(0.7), 0.8 * Math.Sin(0.7)));
+		ShieldShape.PatchStamp stamp = shape.GetPatchStamp(hit, 100.0 * fraction);
+		double total = 0.0, covered = 0.0;
+		const int rows = 320, columns = 512;
+		for (int i = 0; i < rows; i++)
+		{
+			double axial = 2.0 * (i + 0.5) / rows - 1.0;
+			double radial = Math.Sqrt(1.0 - axial * axial);
+			for (int j = 0; j < columns; j++)
+			{
+				double azimuth = Math.Tau * (j + 0.5) / columns;
+				double area = SurfaceDensity(axial, azimuth, x, y, z);
+				total += area;
+				double3 parameter = new(axial, radial * Math.Cos(azimuth), radial * Math.Sin(azimuth));
+				if (shape.StampDistanceSquared(stamp.Parameter, parameter) <= stamp.RadiusSquared)
+					covered += area;
+			}
+		}
+
+		Assert.InRange(covered / total, fraction - 0.008, fraction + 0.008);
+	}
+
+	[Fact]
+	public void StampRadiusIsCircularInStretchedTextureCoordinates()
+	{
+		var shape = new ShieldShape(new double3(1, 32, 64));
+		double3 centre = new(1, 0, 0);
+		double radiusSquared = shape.GetPatchStamp(centre, 50.0).RadiusSquared;
+		double radius = Math.Sqrt(radiusSquared);
+		for (int i = 0; i < 16; i++)
+		{
+			double angle = Math.Tau * i / 16;
+			double3 tangent = shape.Unstretch(new double3(0, radius * Math.Cos(angle), radius * Math.Sin(angle)));
+			double square = double3.Dot(tangent, tangent);
+			double3 rim = ((1.0 - square) * centre + 2.0 * tangent) / (1.0 + square);
+			Assert.InRange(shape.StampDistanceSquared(centre, rim) / radiusSquared, 1.0 - 1e-10, 1.0 + 1e-10);
+		}
+	}
+
 	private static double BandArea(double x, double stretch)
 	{
 		const int slices = 10_000;

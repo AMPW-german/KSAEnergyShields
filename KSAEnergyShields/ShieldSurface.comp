@@ -6,7 +6,7 @@ layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
 
 struct Zone
 {
-	vec4 directionCutoff;
+	vec4 directionRadiusSquared;
 	vec4 colour;
 };
 
@@ -33,12 +33,12 @@ vec3 unproject(vec2 uv, float z)
 	return p.xyz / p.w;
 }
 
-vec3 toSphere(vec3 p)
+mat3 sphereTransform()
 {
-	return vec3(
-		pc.shapeTransform.x * p.x + pc.shapeTransform.w * p.y + pc.tile.z * p.z,
-		pc.shapeTransform.w * p.x + pc.shapeTransform.y * p.y + pc.tile.w * p.z,
-		pc.tile.z * p.x + pc.tile.w * p.y + pc.shapeTransform.z * p.z);
+	return mat3(
+		pc.shapeTransform.x, pc.shapeTransform.w, pc.tile.z,
+		pc.shapeTransform.w, pc.shapeTransform.y, pc.tile.w,
+		pc.tile.z, pc.tile.w, pc.shapeTransform.z);
 }
 
 void main()
@@ -51,8 +51,9 @@ void main()
 	vec3 nearPoint = unproject(uv, 1.0);
 	vec3 ray = normalize(unproject(uv, 0.5) - nearPoint);
 	float radius = abs(pc.centreRadius.w);
-	vec3 origin = toSphere(nearPoint - pc.centreRadius.xyz) / radius;
-	vec3 direction = toSphere(ray);
+	mat3 toSphere = sphereTransform();
+	vec3 origin = toSphere * (nearPoint - pc.centreRadius.xyz) / radius;
+	vec3 direction = toSphere * ray;
 	float scale = length(direction);
 	direction /= scale;
 
@@ -90,36 +91,47 @@ void main()
 	if (coverage <= 0.0) return;
 
 	vec3 sphereNormal = normalize(cross(direction, crossRay) + direction * (entering ? -halfChord : halfChord));
-	vec4 tint = pc.colour;
-	vec4 patchColour = pc.colour;
-	float patchTint = 0.0;
-	
+	vec3 normal = toSphere * sphereNormal;
+	mat3 fromSphere = pc.zoneCount > 0 ? inverse(toSphere) : mat3(1.0);
+	vec4 patchColour = vec4(0.0);
+	float patchWeight = 0.0;
+	float outsidePatches = 1.0;
+	float outsideHoles = 1.0;
+
 	for (int i = 0; i < pc.zoneCount; i++)
 	{
 		Zone zone = patches[pc.firstZone + i];
-		float dotProduct = dot(sphereNormal, zone.directionCutoff.xyz);
-		float thisPatchTint = smoothstep(zone.directionCutoff.w, 1.0, dotProduct);
-	
-		if (zone.colour.a == 0.0 && thisPatchTint > 0.0)
+		float radiusSquared = zone.directionRadiusSquared.w;
+		float weight = 1.0;
+		if (radiusSquared >= 0.0)
 		{
-			// Boosts tint to create a larger hole
-			patchTint = clamp(thisPatchTint * 2.0, 0.0, 1.0);
-			patchColour = zone.colour;
+			vec3 centre = zone.directionRadiusSquared.xyz;
+			float alignment = dot(sphereNormal, centre);
+			float scale = 1.0 + alignment;
+			if (scale <= 0.0) continue;
+			// Compare in the stretched tangent chart without dividing near its antipode.
+			vec3 offset = fromSphere * (sphereNormal - alignment * centre);
+			float edge = radiusSquared * scale * scale;
+			weight = 1.0 - smoothstep(0.8 * edge, edge, dot(offset, offset));
 		}
-		if (zone.colour.a * thisPatchTint > patchColour.a * patchTint && patchColour.a > 0.0)
+		if (zone.colour.a < 0.0)
 		{
-			patchTint = thisPatchTint;
-			patchColour = zone.colour;
+			outsideHoles *= 1.0 - weight;
+			continue;
 		}
+		patchColour += vec4(zone.colour.rgb * zone.colour.a, zone.colour.a) * weight;
+		patchWeight += weight;
+		outsidePatches *= 1.0 - weight;
 	}
-	
-	tint = mix(pc.colour, patchColour, patchTint);
 
-	if (tint.a <= 0.0) return;
-	vec3 normal = normalize(toSphere(sphereNormal));
-	float rim = 1.0 - abs(dot(ray, normal));
-	float alpha = tint.a * coverage;
-	vec3 colour = tint.rgb;
+	vec4 tint = vec4(pc.colour.rgb * pc.colour.a, pc.colour.a);
+	if (patchWeight > 0.0)
+		tint = mix(patchColour / patchWeight, tint, outsidePatches);
+
+	float alpha = tint.a * outsideHoles * coverage;
+	if (alpha <= 0.0) return;
+	float rim = 1.0 - abs(dot(ray, normalize(normal)));
+	vec3 colour = tint.rgb / tint.a;
 	if (!marker)
 		colour *= 0.22 + 0.78 * rim * rim;
 	else

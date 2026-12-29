@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Brutal.Numerics;
 
 namespace KSAEnergyShields;
@@ -6,11 +7,17 @@ internal sealed class ShieldShape
 {
 	private const int AxialSteps = 1024;
 	private const int AzimuthSteps = 256;
+	private const int StampSampleCount = 4096;
+	private const int StampCacheLimit = 256;
 	private static readonly double[] AzimuthCosSquared = CreateAzimuthSquares(cosine: true);
 	private static readonly double[] AzimuthSinSquared = CreateAzimuthSquares(cosine: false);
 	private readonly double[] _axialCdf;
 	private readonly double[] _axialDensity;
 	private readonly double[] _azimuthCdf;
+	private readonly Dictionary<(double3 Direction, double Percent), PatchStamp> _stamps = [];
+	private double3[]? _stampSamples;
+
+	internal readonly record struct PatchStamp(double3 Parameter, double RadiusSquared);
 
 	internal ShieldShape(double3 stretch)
 	{
@@ -32,6 +39,7 @@ internal sealed class ShieldShape
 	internal double StretchX { get; }
 	internal double StretchY { get; }
 	internal double StretchZ { get; }
+	private bool IsSpherical => _axialCdf.Length == 0;
 
 	internal double3 Stretch(double3 point) => new(point.X * StretchX, point.Y * StretchY, point.Z * StretchZ);
 	internal double3 SurfacePoint(double3 parameter, double radius) => Stretch(parameter * radius);
@@ -73,6 +81,54 @@ internal sealed class ShieldShape
 
 	internal double3 ParameterFromNormal(double3 normal) => Unit(Stretch(normal));
 	internal double3 NormalFromParameter(double3 parameter) => Unit(Unstretch(parameter));
+
+	internal PatchStamp GetPatchStamp(double3 areaDirection, double percent)
+	{
+		if (percent >= 100.0) return new PatchStamp(areaDirection, -1.0);
+		double fraction = percent / 100.0;
+		if (IsSpherical)
+			return new PatchStamp(areaDirection, StretchX * StretchX * fraction / (1.0 - fraction));
+
+		var key = (areaDirection, percent);
+		if (_stamps.TryGetValue(key, out PatchStamp stamp)) return stamp;
+
+		double3 centre = ParameterFromEqualArea(areaDirection);
+		double3[] samples = _stampSamples ??= CreateStampSamples();
+		Span<double> distances = stackalloc double[StampSampleCount];
+		for (int i = 0; i < samples.Length; i++)
+			distances[i] = StampDistanceSquared(centre, samples[i]);
+		distances.Sort();
+		int inside = Math.Clamp((int)Math.Round(fraction * samples.Length), 1, samples.Length - 1);
+		stamp = new PatchStamp(centre, 0.5 * (distances[inside - 1] + distances[inside]));
+		if (_stamps.Count >= StampCacheLimit) _stamps.Clear();
+		_stamps.Add(key, stamp);
+		return stamp;
+	}
+
+	internal double StampDistanceSquared(double3 centre, double3 parameter)
+	{
+		// Stretch the stereo projection so both texture axes use the same physical units.
+		double alignment = double3.Dot(centre, parameter);
+		double scale = 1.0 + alignment;
+		if (scale <= 0.0) return double.PositiveInfinity;
+		double3 offset = Stretch(parameter - alignment * centre) / scale;
+		return double3.Dot(offset, offset);
+	}
+
+	private double3[] CreateStampSamples()
+	{
+		// Each equal-area sample contributes the same surface area to the radius fit.
+		double3[] samples = new double3[StampSampleCount];
+		double goldenAngle = Math.PI * (3.0 - Math.Sqrt(5.0));
+		for (int i = 0; i < samples.Length; i++)
+		{
+			double x = 1.0 - 2.0 * (i + 0.5) / samples.Length;
+			double radial = Math.Sqrt(1.0 - x * x);
+			double angle = i * goldenAngle;
+			samples[i] = ParameterFromEqualArea(new double3(x, radial * Math.Cos(angle), radial * Math.Sin(angle)));
+		}
+		return samples;
+	}
 
 	internal double3 ParameterFromEqualArea(double3 direction)
 	{
