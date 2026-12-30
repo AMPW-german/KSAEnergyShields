@@ -237,18 +237,53 @@ public sealed class ShieldReserveTests
 		Assert.True(double3.Dot(far.Direction, Front) > 0.99);
 	}
 
-	[Fact]
-	public void StretchedStampFeathersWithSmoothstepRatherThanLinearWeight()
+	[Theory]
+	[InlineData(0.0, 0.75)]
+	[InlineData(0.25, 0.7890625)]
+	[InlineData(0.5, 0.875)]
+	[InlineData(1.0, 1.0)]
+	[InlineData(1.1, 1.0)]
+	public void HardeningDiscountUsesTheFittedMapRadiusAtAnOffAxisContact(double squaredRadiusFraction, double expectedCost)
 	{
 		var shape = new ShieldShape(new double3(2, 1, 3));
-		var stamp = shape.GetPatchStamp(Front, 5.0);
-		double distance = Math.Sqrt(0.85 * stamp.RadiusSquared);
-		double squared = distance * distance;
-		var feather = new double3((1.0 - squared) / (1.0 + squared), 2.0 * distance / (1.0 + squared), 0.0);
+		double3 hit = shape.EqualAreaDirection(new double3(0.6, 0.48, 0.64));
+		var stamp = shape.GetPatchStamp(hit, 50.0);
+		double3 normal = shape.NormalFromParameter(stamp.Parameter);
+		double3 axis = new double3(-normal.Z, 0, normal.X) / Math.Sqrt(normal.X * normal.X + normal.Z * normal.Z);
+		double distance = Math.Sqrt(stamp.RadiusSquared * squaredRadiusFraction);
+		CheckAxis(axis);
+		CheckAxis(new double3(normal.Y * axis.Z, normal.Z * axis.X - normal.X * axis.Z, -normal.Y * axis.X));
 
-		Assert.Equal(1.0, shape.StampWeight(stamp, Front), 6);
-		Assert.Equal(0.84375, shape.StampWeight(stamp, feather), 6);
-		Assert.Equal(0.0, shape.StampWeight(stamp, -Front), 6);
+		void CheckAxis(double3 tangent)
+		{
+			var reserve = new ShieldReserve(10 * Mj, 3 * Mj, 50);
+			reserve.Absorb(0, hit, Mj, shape, 0.0, default);
+			double3 offset = shape.Unstretch(tangent * distance);
+			double squared = double3.Dot(offset, offset);
+			double3 parameter = ((1.0 - squared) * stamp.Parameter + 2.0 * offset) / (1.0 + squared);
+			ShieldShape.Exposure[] load = [new(parameter, 1.0)];
+
+			ShieldLoad blocked = reserve.Absorb(Second, hit, Mj, shape, 60.0, load);
+
+			Assert.Equal(Mj, blocked.Blocked);
+			Assert.InRange(blocked.Spent / Mj, expectedCost - 1e-6, expectedCost + 1e-6);
+		}
+	}
+
+	[Theory]
+	[InlineData(50.0, 0.5)]
+	[InlineData(100.0, 0.0)]
+	public void HalfwayThroughTheLegacyDotProductRangeHalvesTheDiscount(double patchPercent, double alignment)
+	{
+		var shape = new ShieldShape(new double3(2, 2, 2));
+		var reserve = new ShieldReserve(10 * Mj, 3 * Mj, patchPercent);
+		reserve.Absorb(0, Front, Mj, shape, 0.0, default);
+		var direction = new double3(alignment, Math.Sqrt(1.0 - alignment * alignment), 0.0);
+
+		ShieldLoad blocked = reserve.Absorb(Second, direction, Mj, shape, 0.0, default);
+
+		Assert.Equal(Mj, blocked.Blocked);
+		Assert.Equal(0.875, blocked.Spent / Mj, 6);
 	}
 
 	[Fact]

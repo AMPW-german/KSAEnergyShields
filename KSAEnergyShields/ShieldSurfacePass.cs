@@ -136,7 +136,8 @@ internal static class ShieldSurfacePass
 						Tile = new float4(tile.X, tile.Y, xz, yz),
 						FirstZone = zoneOffset + item.FirstZone,
 						ZoneCount = item.ZoneCount,
-						ExitOnly = exitOnly ? 1 : 0
+						ExitOnly = exitOnly ? 1 : 0,
+						SignedPatchFraction = item.SignedPatchFraction
 					};
 					_pipeline!.BindPipeline(__0, __1.ShaderSlot, default, default, push);
 					__0.Dispatch(tile.GroupsX, tile.GroupsY, 1);
@@ -401,6 +402,7 @@ internal static class ShieldSurfacePass
 		public float4x4 InverseProjection;
 		public float4 CentreRadius, ShapeTransform, Colour, Tile;
 		public int FirstZone, ZoneCount, ExitOnly;
+		public float SignedPatchFraction;
 	}
 
 	private readonly record struct Tile(int X, int Y, int GroupsX, int GroupsY);
@@ -408,7 +410,8 @@ internal static class ShieldSurfacePass
 	internal readonly record struct Zone(float4 DirectionRadiusSquared, float4 Colour);
 
 	internal readonly record struct Surface(double3 Centre, double Radius, double3 AxisX, double3 AxisY, double3 AxisZ,
-	                                        double3 Stretch, float4 Colour, bool Marker, int FirstZone = 0, int ZoneCount = 0)
+	                                        double3 Stretch, float4 Colour, bool Marker, int FirstZone = 0, int ZoneCount = 0,
+	                                        float SignedPatchFraction = 0f)
 	{
 		internal double MaximumStretch => Math.Max(Stretch.X, Math.Max(Stretch.Y, Stretch.Z));
 	}

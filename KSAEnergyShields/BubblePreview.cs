@@ -107,21 +107,30 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 			if (_animation is null)
 			{
 				layer.Hits.Prune(now, HitLifetimeSeconds, layer.Reserve);
+				Span<(double Charge, ShieldSurfacePass.Zone Zone)> zones =
+					stackalloc (double, ShieldSurfacePass.Zone)[layer.Hits.Hits.Count];
+				int i = 0;
 				foreach (ShieldHitField.Hit hit in layer.Hits.Hits)
 				{
 					double charge = layer.Reserve.LocalStress(hit.AreaDirection);
+					bool depleted = charge == 0.0;
 					ShieldShape.PatchStamp stamp = Shape.GetPatchStamp(hit.AreaDirection, layer.Reserve.PatchPercent);
+					double extent = !depleted && stamp.RadiusSquared < 0.0 ? Shape.FullPatchScaleSquared : stamp.RadiusSquared;
 					double3 direction = Craft.Asmb2Ego * stamp.Parameter;
-					// Negative alpha encodes depletion independently of editable curve samples.
-					float4 colour = charge == 0.0 ? new float4(0f, 0f, 0f, -1f) : ColourAt(charge);
-					canvas.Zones.Add(new ShieldSurfacePass.Zone(
-						new float4((float)direction.X, (float)direction.Y, (float)direction.Z, (float)stamp.RadiusSquared), colour));
+					float4 colour = depleted ? new float4(0f, 0f, 0f, -1f) : ColourAt(charge);
+					zones[i++] = (charge, new ShieldSurfacePass.Zone(
+						new float4((float)direction.X, (float)direction.Y, (float)direction.Z, (float)extent), colour));
 				}
+				// A tint tie keeps the more depleted contact.
+				zones.Sort(static (left, right) => left.Charge.CompareTo(right.Charge));
+				foreach (var zone in zones)
+					canvas.Zones.Add(zone.Zone);
 			}
 
 			canvas.Items.Add(new ShieldSurfacePass.Surface(centreEgo, Radius(layer), axisX, axisY, axisZ,
 				new double3(Shape.StretchX, Shape.StretchY, Shape.StretchZ),
-				ColourAt(layer.Reserve.TotalStress), false, first, canvas.Zones.Count - first));
+				ColourAt(layer.Reserve.TotalStress), false, first, canvas.Zones.Count - first,
+				(float)(layer.Reserve.PatchPercent / 100.0) * (Shape.IsSpherical ? 1f : -1f)));
 		}
 
 		void DrawCustomHits(IShieldHitAnimation effect)

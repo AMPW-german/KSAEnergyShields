@@ -23,17 +23,17 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 
 	private readonly double[] _localDebt = new double[SurfaceSampleCount];
 	private readonly Int128[] _localLastAbsorptionEpoch = new Int128[SurfaceSampleCount];
-	private readonly double _patchCutoff = 1.0 - 2.0 * (patchPercent / 100.0);
 	private Int128? _lastEpoch;
 	private Int128? _lastAbsorptionEpoch;
 	private readonly List<Zone> _zones = [];
 	private const double HardeningIdleSeconds = 2.0;
 	private readonly record struct Zone(double3 Centre, Int128 Started, Int128 LastHit);
-	private readonly record struct ActiveStamp(ShieldShape.PatchStamp Stamp, double Ramp);
+	private readonly record struct ActiveZone(ShieldShape.PatchStamp Stamp, double Ramp);
 
 	internal double TotalJoules { get; } = totalJoules;
 	internal double PointJoules { get; } = pointJoules;
 	internal double PatchPercent { get; } = patchPercent;
+	private double PatchCutoff { get; } = 1.0 - 2.0 * (patchPercent / 100.0);
 	internal double LocalRecoveryDelaySeconds { get; } = localRecoveryDelaySeconds;
 	internal ShieldHardening Hardening { get; } = hardening ?? ShieldHardening.Default;
 	internal double RemainingJoules { get; private set; } = totalJoules;
@@ -104,24 +104,24 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 		int zone = -1;
 		if (shape is not null && _zones.Count > 0)
 		{
-			Span<ActiveStamp> stamps = _zones.Count <= 64 ? stackalloc ActiveStamp[_zones.Count] : new ActiveStamp[_zones.Count];
-			for (int i = 0; i < stamps.Length; i++)
+			Span<ActiveZone> activeZones = _zones.Count <= 64 ? stackalloc ActiveZone[_zones.Count] : new ActiveZone[_zones.Count];
+			for (int i = 0; i < activeZones.Length; i++)
 			{
 				Zone active = _zones[i];
 				double age = Seconds(epoch - active.Started);
 				double ramp = age < Hardening.Delay ? 0.0 : Hardening.Ramp == 0.0 ? 1.0
 					: Math.Clamp((age - Hardening.Delay) / Hardening.Ramp, 0.0, 1.0);
-				stamps[i] = new ActiveStamp(shape.GetPatchStamp(active.Centre, PatchPercent), ramp);
+				activeZones[i] = new ActiveZone(shape.GetPatchStamp(active.Centre, PatchPercent), ramp);
 			}
 			double3 centre = shape.ParameterFromEqualArea(unitDirection);
-			weight = HardeningWeight(shape, stamps, centre, out zone);
+			weight = HardeningWeight(shape, activeZones, centre, out zone);
 			if (!exposure.IsEmpty)
 			{
 				double sum = 0.0, total = 0.0;
 				foreach (ShieldShape.Exposure sample in exposure)
 				{
 					if (!(sample.Weight > 0.0)) continue;
-					sum += sample.Weight * HardeningWeight(shape, stamps, sample.Parameter, out _);
+					sum += sample.Weight * HardeningWeight(shape, activeZones, sample.Parameter, out _);
 					total += sample.Weight;
 				}
 				if (total > 0.0) weight = sum / total;
@@ -162,15 +162,14 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 		return new ShieldLoad(blocked, spent);
 	}
 
-	private static double HardeningWeight(ShieldShape shape, ReadOnlySpan<ActiveStamp> stamps, double3 parameter,
-	                                      out int nearest)
+	private double HardeningWeight(ShieldShape shape, ReadOnlySpan<ActiveZone> activeZones, double3 parameter, out int nearest)
 	{
 		double strongest = 0.0, bestOverlap = 0.0;
 		nearest = -1;
-		for (int i = 0; i < stamps.Length; i++)
+		for (int i = 0; i < activeZones.Length; i++)
 		{
-			ActiveStamp active = stamps[i];
-			double overlap = shape.StampWeight(active.Stamp, parameter);
+			ActiveZone active = activeZones[i];
+			double overlap = shape.StampWeight(active.Stamp, parameter, PatchPercent / 100.0);
 			if (overlap > bestOverlap)
 			{
 				bestOverlap = overlap;
@@ -187,7 +186,7 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 		double debt = 0.0;
 		for (int i = 0; i < SurfaceSamples.Length; i++)
 		{
-			if (double3.Dot(direction, SurfaceSamples[i]) < _patchCutoff) continue;
+			if (double3.Dot(direction, SurfaceSamples[i]) < PatchCutoff) continue;
 			if (!indices.IsEmpty) indices[count] = i;
 			count++;
 			debt += _localDebt[i];

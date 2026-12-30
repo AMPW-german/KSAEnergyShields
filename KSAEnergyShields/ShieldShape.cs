@@ -41,7 +41,7 @@ internal sealed class ShieldShape
 	internal double StretchX { get; }
 	internal double StretchY { get; }
 	internal double StretchZ { get; }
-	private bool IsSpherical => _axialCdf.Length == 0;
+	internal bool IsSpherical => _axialCdf.Length == 0;
 
 	internal double3 Stretch(double3 point) => new(point.X * StretchX, point.Y * StretchY, point.Z * StretchZ);
 	internal double3 SurfacePoint(double3 parameter, double radius) => Stretch(parameter * radius);
@@ -108,9 +108,11 @@ internal sealed class ShieldShape
 	internal double3 ParameterFromNormal(double3 normal) => Unit(Stretch(normal));
 	internal double3 NormalFromParameter(double3 parameter) => Unit(Unstretch(parameter));
 
+	internal double FullPatchScaleSquared => (StretchX * StretchX + StretchY * StretchY + StretchZ * StretchZ) / 3.0;
+
 	internal PatchStamp GetPatchStamp(double3 areaDirection, double percent)
 	{
-		if (percent >= 100.0) return new PatchStamp(areaDirection, -1.0);
+		if (percent >= 100.0) return new PatchStamp(ParameterFromEqualArea(areaDirection), -1.0);
 		double fraction = percent / 100.0;
 		if (IsSpherical)
 			return new PatchStamp(areaDirection, StretchX * StretchX * fraction / (1.0 - fraction));
@@ -141,12 +143,22 @@ internal sealed class ShieldShape
 		return double3.Dot(offset, offset);
 	}
 
-	internal double StampWeight(PatchStamp stamp, double3 parameter)
+	internal double StampWeight(PatchStamp stamp, double3 parameter, double patchFraction)
 	{
-		double edge = stamp.RadiusSquared;
-		if (edge < 0.0) return 1.0;
-		double t = Math.Clamp((StampDistanceSquared(stamp.Parameter, parameter) / edge - 0.8) / 0.2, 0.0, 1.0);
-		return 1.0 - t * t * (3.0 - 2.0 * t);
+		double distanceSquared = StampDistanceSquared(stamp.Parameter, parameter);
+		double t;
+		if (stamp.RadiusSquared < 0.0)
+			t = FullPatchScaleSquared / (FullPatchScaleSquared + distanceSquared);
+		else
+		{
+			if (distanceSquared >= stamp.RadiusSquared) return 0.0;
+			// Match the radial hit-tint profile in ShieldSurface.comp.
+			double projectedFraction = distanceSquared / stamp.RadiusSquared;
+			t = 1.0 - projectedFraction;
+			if (IsSpherical)
+				t *= (1.0 - patchFraction) / (1.0 - patchFraction + patchFraction * projectedFraction);
+		}
+		return t * t * (3.0 - 2.0 * t);
 	}
 
 	internal bool ContainsBox(double3 min, double3 max, doubleQuat axes, double3 offset, double radius)

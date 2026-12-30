@@ -69,15 +69,14 @@ those same curves at the contact's local remaining charge. The two sampled color
 contribute RGB in proportion to their alphas, and the sum of
 their alphas, capped at `1`, sets the opacity. By default, Main is blue with `0.30` alpha at
 full charge; Hit is orange with alpha `1` at 10% remaining and `0` at empty and full.
-Default patches stay centered on their contacts. Overlapping charged patches smoothly
-blend their curve samples in premultiplied color. A depleted patch has a fully transparent
-core and a feathered edge, even when it overlaps another patch. Each wall uses its own
-charge and opacity, so a gap can reveal another layer or the opposite wall where the hull
-does not block it. The visible patch is a circle in a 2D texture projection centered at
-the contact and corrected for the shield's stretch. Its radius is fitted to the requested
-surface area: 50% covers roughly half the shell, including the feathered edge. The stamp
-stays fixed on the surface as the camera moves and can wrap around the shell. The reserve
-still uses its original equal-area patches.
+Default patches stay centered on their contacts. On stretched shields, the footprint
+and fade contours are circular in the stretched patch map. The radius is fitted to the
+requested surface area. A charged patch fades from its local hit tint across the whole
+footprint, and overlapping tints blend in premultiplied color. On spherical shields,
+the original fade and strongest-hit overlap rule are unchanged. A depleted patch keeps
+a fully transparent core and a feathered edge, even over another patch. Each wall
+uses its own charge and opacity, so a gap can reveal another layer or the opposite wall
+where the hull does not block it. The reserve uses its original equal-area patches.
 
 ## Custom hit animations
 
@@ -136,9 +135,10 @@ An enclosing shield also protects other craft whose exterior part bounds lie ful
 it. It is charged once per burst component, not once per craft. A burst originating inside
 a layer bypasses that layer. Partially enclosed craft and craft outside but behind the shield
 do not get cover from it. Fragments, fireballs, and effects without a propagating air front
-are judged at detonation. An atmospheric pressure front on course to hit a shield outside
-the fireball is checked again against the moving shield and the craft it encloses. Later
-dents and shove use the residual pressure without spending the shield reserve again.
+are judged at detonation. Outside the fireball, an atmospheric pressure front spends
+reserve as it reaches each moving layer, including layers owned by an enclosed craft.
+Later layers, dents, and shove use the residual pressure even if an earlier layer was
+depleted.
 
 ### Smoke test
 
@@ -156,13 +156,13 @@ not the laser-designator control.
    stops. Designation alone must not drain charge. With KSArmory disabled, the preview should
    still spawn and report visual-only mode.
 4. Set **New layer patch area** to 50% and spawn a thin, stretched shield. Check that
-   a patch on the flank and a patch near the extended end each reach half the shell,
-   including the feathered edge. Orbit the view to check that the zone stays fixed on
-   the surface instead of shrinking at an oblique angle.
+   the patch on the flank and the patch near the extended end each span roughly half
+   the shell, with tint fading equally far in both stretched map directions. Orbit
+   the view to check that the zone stays fixed on the surface.
 5. Make the shell opaque at its current charge. On three layers, line up exhausted
    patches and look through their cores; any intact wall behind them should still be visible
    where the hull does not occlude it. Overlap patches at different local charges and check
-   for smooth color transitions with no fill inside depleted cores. Repeat contacts at one
+   that the tints blend on a stretched shield with no fill inside depleted cores. Repeat contacts at one
    spot and check that its core stays clear until recovery. Add, edit, and remove points in
    both curves and check that the appearance updates without respawning the bubble.
 6. Fire a gun through an extended end of the bubble with clear space behind it, then at
@@ -195,7 +195,9 @@ A localized hit that is blocked starts a zone; repeat hits keep it active withou
 restarting the ramp. Hardening ends after 2 simulated seconds without a blocked
 localized hit in that zone. The **hardened damage multiplier** defaults to `0.75`:
 at full hardening the zone spends 0.75 MJ of reserve to block 1 MJ of incoming energy.
-The reduction feathers toward the zone edge with the same smoothstep curve as the shader.
+For a localized zone, the reduction is strongest at the contact and fades to zero at the
+edge with the same radial falloff as the hit tint, measured after stretching the
+patch map.
 
 **New layer patch recovery delay** defaults to 2 simulated seconds, or set it to 0 for
 immediate local recovery. Each hit that absorbs energy restarts the delay only in the
