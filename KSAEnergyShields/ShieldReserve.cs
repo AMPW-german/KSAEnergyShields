@@ -1,9 +1,18 @@
+using System.Collections.Generic;
 using Brutal.Numerics;
 
 namespace KSAEnergyShields;
 
+internal readonly record struct ShieldHardening(double Delay, double Ramp, double Multiplier)
+{
+	internal static readonly ShieldHardening Default = new(0.5, 0.5, 0.75);
+}
+
+internal readonly record struct ShieldLoad(double Blocked, double Spent);
+
 internal sealed class ShieldReserve(double totalJoules, double pointJoules, double patchPercent,
-                                    double localRecoveryDelaySeconds = ShieldReserve.DefaultLocalRecoveryDelaySeconds)
+                                    double localRecoveryDelaySeconds = ShieldReserve.DefaultLocalRecoveryDelaySeconds,
+                                    ShieldHardening? hardening = null)
 {
 	internal const double RechargeJoulesPerSecond = 0.5e6;
 	internal const double RechargeDelaySeconds = 2.0;
@@ -17,11 +26,16 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 	private readonly double _patchCutoff = 1.0 - 2.0 * (patchPercent / 100.0);
 	private Int128? _lastEpoch;
 	private Int128? _lastAbsorptionEpoch;
+	private readonly List<Zone> _zones = [];
+	private const double HardeningIdleSeconds = 2.0;
+	private readonly record struct Zone(double3 Centre, Int128 Started, Int128 LastHit);
+	private readonly record struct ActiveStamp(ShieldShape.PatchStamp Stamp, double Ramp);
 
 	internal double TotalJoules { get; } = totalJoules;
 	internal double PointJoules { get; } = pointJoules;
 	internal double PatchPercent { get; } = patchPercent;
 	internal double LocalRecoveryDelaySeconds { get; } = localRecoveryDelaySeconds;
+	internal ShieldHardening Hardening { get; } = hardening ?? ShieldHardening.Default;
 	internal double RemainingJoules { get; private set; } = totalJoules;
 	internal double TotalStress => Math.Clamp(RemainingJoules / TotalJoules, 0.0, 1.0);
 
@@ -35,6 +49,7 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 
 		if (epoch <= before) return;
 		_lastEpoch = epoch;
+		_zones.RemoveAll(zone => Seconds(epoch - zone.LastHit) >= HardeningIdleSeconds);
 		if (_lastAbsorptionEpoch is not { } lastHit) return;
 
 		double elapsed = Seconds(epoch - before);
@@ -73,29 +88,97 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 	}
 
 	internal double Absorb(Int128 epoch, double3 unitDirection, double incidentJoules)
+		=> Absorb(epoch, unitDirection, incidentJoules, null, 0.0, default).Blocked;
+
+	internal ShieldLoad Absorb(Int128 epoch, double3 unitDirection, double incidentJoules,
+	                           ShieldShape? shape, double coverage, ReadOnlySpan<ShieldShape.Exposure> exposure)
 	{
 		if (!double.IsFinite(incidentJoules) || !(incidentJoules > 0.0)
 		    || (_lastEpoch is { } last && epoch < last))
-			return 0.0;
+			return default;
 
 		Advance(epoch);
-		if (RemainingJoules <= 0.0) return 0.0;
+		if (RemainingJoules <= 0.0) return default;
+
+		double weight = 0.0;
+		int zone = -1;
+		if (shape is not null && _zones.Count > 0)
+		{
+			Span<ActiveStamp> stamps = _zones.Count <= 64 ? stackalloc ActiveStamp[_zones.Count] : new ActiveStamp[_zones.Count];
+			for (int i = 0; i < stamps.Length; i++)
+			{
+				Zone active = _zones[i];
+				double age = Seconds(epoch - active.Started);
+				double ramp = age < Hardening.Delay ? 0.0 : Hardening.Ramp == 0.0 ? 1.0
+					: Math.Clamp((age - Hardening.Delay) / Hardening.Ramp, 0.0, 1.0);
+				stamps[i] = new ActiveStamp(shape.GetPatchStamp(active.Centre, PatchPercent), ramp);
+			}
+			double3 centre = shape.ParameterFromEqualArea(unitDirection);
+			weight = HardeningWeight(shape, stamps, centre, out zone);
+			if (!exposure.IsEmpty)
+			{
+				double sum = 0.0, total = 0.0;
+				foreach (ShieldShape.Exposure sample in exposure)
+				{
+					if (!(sample.Weight > 0.0)) continue;
+					sum += sample.Weight * HardeningWeight(shape, stamps, sample.Parameter, out _);
+					total += sample.Weight;
+				}
+				if (total > 0.0) weight = sum / total;
+			}
+		}
+		double cost = 1.0 - (1.0 - Hardening.Multiplier) * weight;
+		if (coverage > PatchPercent)
+			return Spend(epoch, incidentJoules, cost, RemainingJoules);
 
 		Span<int> patch = stackalloc int[SurfaceSampleCount];
 		(double debt, int count) = Patch(unitDirection, patch);
-		double absorbed = Math.Min(incidentJoules, AvailableAtPoint(debt));
-		if (!(absorbed > 0.0) || count == 0) return 0.0;
+		if (count == 0) return default;
+		ShieldLoad load = Spend(epoch, incidentJoules, cost, AvailableAtPoint(debt));
+		if (!(load.Blocked > 0.0)) return default;
 
-		double share = absorbed / count;
+		double share = load.Spent / count;
 		for (int i = 0; i < count; i++)
 		{
 			_localDebt[patch[i]] += share;
 			_localLastAbsorptionEpoch[patch[i]] = epoch;
 		}
 
-		RemainingJoules -= absorbed;
+		if (shape is not null && Hardening.Multiplier < 1.0)
+		{
+			if (zone < 0) _zones.Add(new Zone(unitDirection, epoch, epoch));
+			else _zones[zone] = _zones[zone] with { LastHit = epoch };
+		}
+		return load;
+	}
+
+	private ShieldLoad Spend(Int128 epoch, double incident, double cost, double available)
+	{
+		if (!(available > 0.0)) return default;
+		double spent = Math.Min(available, incident * cost);
+		double blocked = cost == 0.0 ? incident : Math.Min(incident, available / cost);
+		RemainingJoules -= spent;
 		_lastAbsorptionEpoch = epoch;
-		return absorbed;
+		return new ShieldLoad(blocked, spent);
+	}
+
+	private static double HardeningWeight(ShieldShape shape, ReadOnlySpan<ActiveStamp> stamps, double3 parameter,
+	                                      out int nearest)
+	{
+		double strongest = 0.0, bestOverlap = 0.0;
+		nearest = -1;
+		for (int i = 0; i < stamps.Length; i++)
+		{
+			ActiveStamp active = stamps[i];
+			double overlap = shape.StampWeight(active.Stamp, parameter);
+			if (overlap > bestOverlap)
+			{
+				bestOverlap = overlap;
+				nearest = i;
+			}
+			strongest = Math.Max(strongest, overlap * active.Ramp);
+		}
+		return strongest;
 	}
 
 	private (double Debt, int Count) Patch(double3 direction, Span<int> indices)

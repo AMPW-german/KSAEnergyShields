@@ -2,7 +2,7 @@ using KSArmory;
 
 namespace KSAEnergyShields.Combat;
 
-public sealed class BeamAdapter : IBeamDefense, ICombatDefense
+public sealed class BeamAdapter : IBeamDefense, IAreaCombatDefense
 {
 	public static IDisposable Register()
 	{
@@ -34,6 +34,17 @@ public sealed class BeamAdapter : IBeamDefense, ICombatDefense
 
 	public double Absorb(in DefenseContact contact, Int128 epochNanoseconds, double incidentJoules)
 		=> ShieldPreview.Absorb(contact.Token, epochNanoseconds, incidentJoules, contact.OutwardNormalEcl);
+
+	public void QueryArea(in DefenseAreaQuery query, List<DefenseAreaContact> contacts)
+	{
+		foreach (PreviewAreaContact hit in ShieldPreview.FindAreaEntries(query.Target, query.OriginEcl, query.StartOffsetSeconds))
+			contacts.Add(new DefenseAreaContact(hit.Owner, hit.EntryDistance, hit.CentreDistance,
+				hit.PathEntryDistance, hit.OutwardNormalEcl, hit.ProjectedArea, hit.Token));
+	}
+
+	public double AbsorbArea(in DefenseAreaContact contact, in DefenseAreaLoad load)
+		=> ShieldPreview.AbsorbArea(contact.Token, load.EpochNanoseconds, load.IncidentJoules, load.Query.OriginEcl,
+			contact.OutwardNormalEcl, load.Query.StartOffsetSeconds);
 
 	private sealed class Registration(IDisposable beam, IDisposable combat) : IDisposable
 	{

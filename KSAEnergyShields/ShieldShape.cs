@@ -18,6 +18,8 @@ internal sealed class ShieldShape
 	private double3[]? _stampSamples;
 
 	internal readonly record struct PatchStamp(double3 Parameter, double RadiusSquared);
+	internal readonly record struct Exposure(double3 Parameter, double Weight);
+	internal const int ExposureSampleCount = StampSampleCount;
 
 	internal ShieldShape(double3 stretch)
 	{
@@ -113,6 +115,69 @@ internal sealed class ShieldShape
 		if (scale <= 0.0) return double.PositiveInfinity;
 		double3 offset = Stretch(parameter - alignment * centre) / scale;
 		return double3.Dot(offset, offset);
+	}
+
+	internal double StampWeight(PatchStamp stamp, double3 parameter)
+	{
+		double edge = stamp.RadiusSquared;
+		if (edge < 0.0) return 1.0;
+		double t = Math.Clamp((StampDistanceSquared(stamp.Parameter, parameter) / edge - 0.8) / 0.2, 0.0, 1.0);
+		return 1.0 - t * t * (3.0 - 2.0 * t);
+	}
+
+	internal bool ContainsBox(double3 min, double3 max, doubleQuat axes, double3 offset, double radius)
+	{
+		for (int corner = 0; corner < 8; corner++)
+		{
+			var point = new double3((corner & 1) == 0 ? min.X : max.X, (corner & 2) == 0 ? min.Y : max.Y,
+				(corner & 4) == 0 ? min.Z : max.Z);
+			double3 unscaled = Unstretch(offset + axes * point);
+			if (!(double3.Dot(unscaled, unscaled) <= radius * radius)) return false;
+		}
+		return true;
+	}
+
+	internal (double3 Direction, double Percent) SampleExposure(double3 origin, double radius,
+	                                                            double3 entry, Span<Exposure> exposure)
+	{
+		// Give contact bursts a finite gameplay footprint even when the entry offset is sub-sample.
+		double range = Length(Unstretch(origin));
+		double minimumRange = 1.02 * radius;
+		if (range > 0.0 && range < minimumRange) origin *= minimumRange / range;
+		double3[] samples = _stampSamples ??= CreateStampSamples();
+		double strongest = 0.0;
+		for (int i = 0; i < samples.Length; i++)
+		{
+			double3 parameter = samples[i];
+			double3 toward = origin - SurfacePoint(parameter, radius);
+			double distance = Length(toward);
+			double facing = distance > 0.0 ? double3.Dot(NormalFromParameter(parameter), toward / distance) : 0.0;
+			double weight = Math.Max(0.0, facing);
+			exposure[i] = new Exposure(parameter, weight);
+			strongest = Math.Max(strongest, weight);
+		}
+
+		if (!(strongest > 0.0))
+		{
+			exposure[0] = new Exposure(entry, 1.0);
+			exposure[1..].Clear();
+			return (EqualAreaDirection(entry), 0.0);
+		}
+
+		int count = 0;
+		double3 centre = default;
+		for (int i = 0; i < samples.Length; i++)
+		{
+			Exposure sample = exposure[i];
+			if (sample.Weight < strongest * 0.01)
+			{
+				exposure[i] = default;
+				continue;
+			}
+			count++;
+			centre += sample.Parameter * sample.Weight;
+		}
+		return (EqualAreaDirection(Length(centre) > 0.0 ? Unit(centre) : entry), 100.0 * count / samples.Length);
 	}
 
 	private double3[] CreateStampSamples()

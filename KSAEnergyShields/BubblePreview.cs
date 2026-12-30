@@ -21,10 +21,10 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 
 	internal void SetStretch(double3 stretch) => Shape = new ShieldShape(stretch);
 
-	internal void AddLayer(double patchPercent, double localRecoveryDelaySeconds, Int128 epoch)
+	internal void AddLayer(double patchPercent, double localRecoveryDelaySeconds, ShieldHardening hardening, Int128 epoch)
 	{
 		if (_layers.Count >= MaxLayers) return;
-		var layer = new Layer(_layers.Count, patchPercent, localRecoveryDelaySeconds);
+		var layer = new Layer(_layers.Count, patchPercent, localRecoveryDelaySeconds, hardening);
 		layer.Reserve.Advance(epoch);
 		_layers.Add(layer);
 	}
@@ -42,16 +42,35 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 		double3 normalAsmb = Craft.Asmb2Ego.Inverse() * outwardNormalEcl;
 		double3 parameter = Shape.ParameterFromNormal(normalAsmb);
 		double3 areaDirection = Shape.EqualAreaDirection(parameter);
-		double absorbed = layer.Reserve.Absorb(epoch, areaDirection, incidentJoules);
-		layer.LastPatchDirection = areaDirection;
-		if (absorbed > 0.0)
+		return ApplyLoad(layer, epoch, incidentJoules, areaDirection, 0.0, default);
+	}
+
+	internal double AbsorbArea(Layer layer, Int128 epoch, double incidentJoules, double3 originAsmb, double3 entryNormalAsmb)
+	{
+		Span<ShieldShape.Exposure> exposure = stackalloc ShieldShape.Exposure[ShieldShape.ExposureSampleCount];
+		var (direction, percent) = Shape.SampleExposure(originAsmb, Radius(layer),
+			Shape.ParameterFromNormal(entryNormalAsmb), exposure);
+		return ApplyLoad(layer, epoch, incidentJoules, direction, percent, exposure);
+	}
+
+	private double ApplyLoad(Layer layer, Int128 epoch, double incidentJoules, double3 areaDirection,
+	                         double coverage, ReadOnlySpan<ShieldShape.Exposure> exposure)
+	{
+		ShieldLoad load = layer.Reserve.Absorb(epoch, areaDirection, incidentJoules, Shape, coverage, exposure);
+		layer.LastLoad = load;
+		layer.LastCoverage = coverage;
+		if (coverage <= layer.Reserve.PatchPercent)
 		{
-			long now = Stopwatch.GetTimestamp();
-			ShieldReserve? patchReserve = _animation is null ? layer.Reserve : null;
-			layer.Hits.Prune(now, HitLifetimeSeconds, patchReserve);
-			layer.Hits.Add(areaDirection, absorbed, now, patchReserve);
+			layer.LastPatchDirection = areaDirection;
+			if (load.Blocked > 0.0)
+			{
+				long now = Stopwatch.GetTimestamp();
+				ShieldReserve? patchReserve = _animation is null ? layer.Reserve : null;
+				layer.Hits.Prune(now, HitLifetimeSeconds, patchReserve);
+				layer.Hits.Add(areaDirection, load.Blocked, now, patchReserve);
+			}
 		}
-		return absorbed;
+		return load.Blocked;
 	}
 
 	private double HitLifetimeSeconds { get; set; } = Lifetime(animation);
@@ -140,11 +159,13 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 	private float4 ColourAt(double charge)
 		=> ShieldColorCurve.Blend(mainCurve.Sample((float)charge), hitCurve.Sample((float)charge));
 
-	internal sealed class Layer(int index, double patchPercent, double localRecoveryDelaySeconds)
+	internal sealed class Layer(int index, double patchPercent, double localRecoveryDelaySeconds, ShieldHardening hardening)
 	{
 		internal int Index { get; } = index;
-		internal ShieldReserve Reserve { get; } = new(LayerCapacityJoules, LayerPointJoules, patchPercent, localRecoveryDelaySeconds);
+		internal ShieldReserve Reserve { get; } = new(LayerCapacityJoules, LayerPointJoules, patchPercent, localRecoveryDelaySeconds, hardening);
 		internal ShieldHitField Hits { get; } = new();
 		internal double3? LastPatchDirection { get; set; }
+		internal ShieldLoad LastLoad { get; set; }
+		internal double LastCoverage { get; set; }
 	}
 }

@@ -166,4 +166,98 @@ public sealed class ShieldReserveTests
 		Assert.True(overlapRecovery < separateRecovery);
 		Assert.Equal(Mj * (Math.Pow(0.5, 6.0 / 8.0) - 0.5), separateRecovery, 6);
 	}
+
+	[Fact]
+	public void HardeningUsesSimulationTimeWithoutRestartingOnRepeatedHits()
+	{
+		var shape = new ShieldShape(new double3(1, 1, 1));
+		var reserve = new ShieldReserve(10 * Mj, 6 * Mj, 5);
+
+		Assert.Equal(new ShieldLoad(Mj, Mj), Hit(0));
+		Assert.Equal(new ShieldLoad(Mj, Mj), Hit(0));
+		Assert.Equal(new ShieldLoad(Mj, Mj), Hit(Second / 2));
+		Assert.Equal(new ShieldLoad(Mj, 0.875 * Mj), Hit(3 * Second / 4));
+		Assert.Equal(new ShieldLoad(Mj, 0.75 * Mj), Hit(Second));
+
+		ShieldLoad Hit(long epoch) => reserve.Absorb(epoch, Front, Mj, shape, 0.0, default);
+	}
+
+	[Fact]
+	public void BroadLoadUsesLayerCapacityAndOnlyGetsDiscountWhereItOverlaps()
+	{
+		var shape = new ShieldShape(new double3(1, 1, 1));
+		var reserve = new ShieldReserve(10 * Mj, 3 * Mj, 5, localRecoveryDelaySeconds: 10);
+		reserve.Absorb(0, Front, Mj, shape, 0.0, default);
+		ShieldShape.Exposure[] load = [new(Front, 1.0), new(Side, 1.0)];
+
+		ShieldLoad broad = reserve.Absorb(Second, Front, 4 * Mj, shape, 30.0, load);
+
+		Assert.Equal(new ShieldLoad(4 * Mj, 3.5 * Mj), broad);
+		Assert.Equal(2 * Mj, reserve.LocalRemaining(Front), 6);
+		Assert.Equal(3 * Mj, reserve.LocalRemaining(Side), 6);
+		Assert.Equal(new ShieldLoad(Mj, Mj), reserve.Absorb(2 * Second, Front, Mj, shape, 0.0, default));
+	}
+
+	[Fact]
+	public void BroadOverflowLeavesOnlyUnblockedEnergyForTheNextLayer()
+	{
+		var shape = new ShieldShape(new double3(1, 1, 1));
+		var outer = new ShieldReserve(3 * Mj, Mj, 5);
+		var inner = new ShieldReserve(3 * Mj, Mj, 5);
+		ShieldLoad outside = outer.Absorb(0, Front, 5 * Mj, shape, 40.0, default);
+		ShieldLoad inside = inner.Absorb(0, Front, 5 * Mj - outside.Blocked, shape, 40.0, default);
+
+		Assert.Equal(new ShieldLoad(3 * Mj, 3 * Mj), outside);
+		Assert.Equal(new ShieldLoad(2 * Mj, 2 * Mj), inside);
+		Assert.Equal(Mj, inner.LocalRemaining(Front));
+	}
+
+	[Fact]
+	public void ZeroHardeningTimingsStillRequireAZoneWithAvailableLocalReserve()
+	{
+		var shape = new ShieldShape(new double3(1, 1, 1));
+		var reserve = new ShieldReserve(10 * Mj, 2 * Mj, 100, hardening: new ShieldHardening(0, 0, 0.5));
+
+		Assert.Equal(new ShieldLoad(Mj, Mj), reserve.Absorb(0, Front, Mj, shape, 0.0, default));
+		Assert.Equal(new ShieldLoad(2 * Mj, Mj), reserve.Absorb(0, Front, 4 * Mj, shape, 0.0, default));
+		Assert.Equal(default, reserve.Absorb(0, Front, Mj, shape, 0.0, default));
+	}
+
+	[Fact]
+	public void FacingFootprintIsBroaderFarAwayThanAtTheSurface()
+	{
+		var shape = new ShieldShape(new double3(2, 1, 1));
+		var samples = new ShieldShape.Exposure[ShieldShape.ExposureSampleCount];
+
+		var near = shape.SampleExposure(Front * 2.0001, 1.0, Front, samples);
+		var far = shape.SampleExposure(Front * 2000.0, 1.0, Front, samples);
+
+		Assert.InRange(near.Percent, 0.1, 5.0);
+		Assert.InRange(far.Percent, 45.0, 51.0);
+		Assert.True(double3.Dot(far.Direction, Front) > 0.99);
+	}
+
+	[Fact]
+	public void StretchedStampFeathersWithSmoothstepRatherThanLinearWeight()
+	{
+		var shape = new ShieldShape(new double3(2, 1, 3));
+		var stamp = shape.GetPatchStamp(Front, 5.0);
+		double distance = Math.Sqrt(0.85 * stamp.RadiusSquared);
+		double squared = distance * distance;
+		var feather = new double3((1.0 - squared) / (1.0 + squared), 2.0 * distance / (1.0 + squared), 0.0);
+
+		Assert.Equal(1.0, shape.StampWeight(stamp, Front), 6);
+		Assert.Equal(0.84375, shape.StampWeight(stamp, feather), 6);
+		Assert.Equal(0.0, shape.StampWeight(stamp, -Front), 6);
+	}
+
+	[Fact]
+	public void AGuestIsCoveredOnlyWhenItsEntireBoundsAreInsideTheStretchedLayer()
+	{
+		var shape = new ShieldShape(new double3(2, 1, 1));
+		var half = new double3(0.5, 0.2, 0.2);
+
+		Assert.True(shape.ContainsBox(-half, half, doubleQuat.Identity, new double3(1.25, 0, 0), 1.0));
+		Assert.False(shape.ContainsBox(-half, half, doubleQuat.Identity, new double3(1.6, 0, 0), 1.0));
+	}
 }

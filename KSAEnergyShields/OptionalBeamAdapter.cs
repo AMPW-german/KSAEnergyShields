@@ -31,6 +31,8 @@ internal static class OptionalBeamAdapter
 			if (ksArmory.GetType("KSArmory.CombatDefense")?.GetField("ApiVersion")?.GetRawConstantValue() is not 1
 			    || ksArmory.GetType("KSArmory.BeamDefense")?.GetField("ApiVersion")?.GetRawConstantValue() is not 1)
 				return (null, "Update KSArmory for combat defense API v1; bubble is visual only.");
+			if (ksArmory.GetType("KSArmory.IAreaCombatDefense") is null)
+				return (null, "Update KSArmory for area defense support; bubble is visual only.");
 
 			Type entry = context.LoadFromAssemblyPath(adapter).GetType("KSAEnergyShields.Combat.BeamAdapter", throwOnError: true)!;
 			MethodInfo register = entry.GetMethod("Register", BindingFlags.Public | BindingFlags.Static)

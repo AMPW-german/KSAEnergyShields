@@ -60,14 +60,17 @@ patch covering a percentage of that layer's total surface area. For example, a 2
 500 m² layer covers 10 m² of surface, not 2% of its radius or projected area. The same percentage
 means the same fraction of coverage on an oval or a hull-following field.
 
-An impact is limited by both remaining reserves. Debit both by the amount actually absorbed;
+Localized impacts are limited by both remaining reserves. Debit both by the absorbed energy
+after applying the zone's timed hardening multiplier;
 the remainder can reach deeper layers even when the outer layer still has plenty of total
 charge. Repeated hits in the same region share local depletion until it recovers. Nearby
 overlapping patches must also share depletion; a tiny shift in aim must not get a fresh
 reserve. Measure neighborhoods along the surface so two sides of a narrow contour do not
 share capacity merely because they are close in space. Keep the representation private to
-Energy Shields. For a blast or reentry heating, distribute the load across the affected
-surface rather than assigning the full load to each patch or treating it as one point hit.
+Energy Shields. A blast is sampled across the exposed surface rather than assigned to one
+point. A footprint wider than the patch spends only the layer reserve. A layer fully enclosing
+another craft protects both its owner and that craft without charging twice. Partial enclosure
+and directional cover behind a shield are not implemented.
 
 **Reentry is a separate input to the same runtime.** A KSA-facing thermal adapter should reduce
 the supported aerodynamic heat load before it reaches covered parts, using the same layered
@@ -176,7 +179,7 @@ The KSArmory adapter uses `BeamDefense` and `CombatDefense` beside the pack-defi
 Direct impacts, optical beams and blast use separate damage paths; the adapter does not
 intercept part health. Existing fires and leaks inside the envelope, stock collision damage,
 and third-party damage remain outside the contract. Area damage groups incoming exposure
-per protected craft. Outside the fireball, a pressure front in air that would cross a
+per enclosing layer and reuses its result across protected craft. Outside the fireball, a pressure front in air that would cross a
 shield is tracked to the moving craft before absorption; delayed dents and shove use
 the residual charge. Fragments still use the hull model's detonation-time sample.
 
@@ -188,7 +191,7 @@ was confirmed working in game by the user with no combat adapter installed. Keep
 diagnostic for attachment, removal, and craft disposal.
 
 **First combat slice:** The user confirmed damaging optical beam interception and the
-layered preview in game. The preview supports up to four spherical or triaxially stretched
+layered preview in game. The preview supports up to eight spherical or triaxially stretched
 ellipsoid layers, each with a 10 MJ total reserve and a 3 MJ point reserve. Shared equal-area samples
 track approximate patch overlap in craft space. Use the smoke test in the README to check
 oval contacts, local overflow and recovery in game. These are preview values and controls,

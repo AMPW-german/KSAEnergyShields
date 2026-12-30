@@ -13,6 +13,9 @@ public class KSAEnergyShields
 	private string _beamStatus = "Checking for KSArmory...";
 	private float _nextPatchPercent = 5f;
 	private float _nextPatchRecoveryDelay = (float)ShieldReserve.DefaultLocalRecoveryDelaySeconds;
+	private float _hardeningDelay = (float)ShieldHardening.Default.Delay;
+	private float _hardeningRamp = (float)ShieldHardening.Default.Ramp;
+	private float _hardeningMultiplier = (float)ShieldHardening.Default.Multiplier;
 	private float _stretchX = 1f;
 	private float _stretchY = 1f;
 	private float _stretchZ = 1f;
@@ -66,6 +69,11 @@ public class KSAEnergyShields
 			if (ImGui.InputFloat("New layer patch recovery delay (s)", ref _nextPatchRecoveryDelay))
 				_nextPatchRecoveryDelay = float.IsFinite(_nextPatchRecoveryDelay)
 					? Math.Max(0f, _nextPatchRecoveryDelay) : (float)ShieldReserve.DefaultLocalRecoveryDelaySeconds;
+			EditHardeningTime("New layer hardening delay (s)", ref _hardeningDelay);
+			EditHardeningTime("New layer hardening ramp (s)", ref _hardeningRamp);
+			ImGui.SliderFloat("New layer hardened damage multiplier", ref _hardeningMultiplier, 0.01f, 1f, "%.2fx");
+			var hardening = new ShieldHardening(_hardeningDelay, _hardeningRamp,
+				float.IsFinite(_hardeningMultiplier) ? Math.Clamp(_hardeningMultiplier, 0.01f, 1f) : ShieldHardening.Default.Multiplier);
 
 			ImGui.SliderFloat("New bubble stretch along craft X", ref _stretchX, 1f, 64f, "%.1fx");
 			ImGui.SliderFloat("New bubble stretch along craft Y", ref _stretchY, 1f, 64f, "%.1fx");
@@ -81,7 +89,7 @@ public class KSAEnergyShields
 					{
 						var bubble = ShieldPreview.CreateBubble(controlled, new double3(_stretchX, _stretchY, _stretchZ),
 							_nextAnimation, _mainCurve, _hitCurve);
-						bubble.AddLayer(_nextPatchPercent, _nextPatchRecoveryDelay, Universe.GetElapsedTime().Nanoseconds);
+						bubble.AddLayer(_nextPatchPercent, _nextPatchRecoveryDelay, hardening, Universe.GetElapsedTime().Nanoseconds);
 						ShieldPreview.Add(bubble);
 					}
 				}
@@ -118,9 +126,10 @@ public class KSAEnergyShields
 							? reserve.LocalRemaining(direction) : reserve.FreshPointRemaining;
 						ImGui.TextDisabled($"  Point: {local / 1e6:0.0} / {reserve.PointJoules / 1e6:0.0} MJ " +
 							$"({reserve.PatchPercent:0}% area, {reserve.LocalRecoveryDelaySeconds:0.###} s delay)");
+						ImGui.TextDisabled($"  Last load: {layer.LastCoverage:0.##}% area, {layer.LastLoad.Blocked / 1e6:0.###} MJ blocked, {layer.LastLoad.Spent / 1e6:0.###} MJ spent");
 					}
 					if (preview.Layers.Count < BubblePreview.MaxLayers && ImGui.Button("Add outer layer"))
-						preview.AddLayer(_nextPatchPercent, _nextPatchRecoveryDelay, Universe.GetElapsedTime().Nanoseconds);
+						preview.AddLayer(_nextPatchPercent, _nextPatchRecoveryDelay, hardening, Universe.GetElapsedTime().Nanoseconds);
 					if (ImGui.Button("Remove bubble"))
 						ShieldPreview.Remove(preview);
 				}
@@ -128,6 +137,12 @@ public class KSAEnergyShields
 			}
 		}
 		ImGui.End();
+	}
+
+	private static void EditHardeningTime(string label, ref float seconds)
+	{
+		if (ImGui.InputFloat(label, ref seconds))
+			seconds = float.IsFinite(seconds) ? Math.Max(0f, seconds) : 0.5f;
 	}
 
 	private static void DrawCurve(string label, ShieldColorCurve curve)

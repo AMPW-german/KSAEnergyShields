@@ -29,10 +29,12 @@ in your KSA mods folder (`StarMap/StarMap.API.dll`, override with `KSA_MODS_DIR`
 dotnet build -c Release -p:KSArmoryDll=/path/to/KSArmory.dll
 ```
 
-The build requires a KSArmory DLL with `CombatDefense` v1 and `BeamDefense` v1. It packages the mod into
+The build requires a KSArmory DLL with `CombatDefense` v1, `BeamDefense` v1, and `IAreaCombatDefense`. It packages the mod into
 `Release/KSAEnergyShields/` and copies it into your local KSA mods folder automatically.
 Set `CopyToLocalMods=false` to skip installation, or set `ModPackageDirectory` to
 stage the complete package in a different directory without replacing the default package.
+The release workflow uses the latest KSArmory release, so publish a KSArmory build
+with `IAreaCombatDefense` before releasing this adapter.
 
 ## Bubble smoke test
 
@@ -112,23 +114,31 @@ dotnet build -c Release -p:CopyToLocalMods=false -p:KSArmoryDll=/path/to/KSArmor
 
 Enable KSArmory and KSAEnergyShields in the same StarMap profile. The adapter is part of
 KSAEnergyShields; disable or remove the old `KSAEnergyShields.KSArmory` mod if present.
-KSArmory is an optional StarMap dependency. With no KSArmory, or an older build that
-only provides beam defense, the bubble is visual only. The preview panel reports the
+KSArmory is an optional StarMap dependency. With no KSArmory, or an older build without
+the area-defense interface, the bubble is visual only. The preview panel reports the
 available combat support.
 
 Charged layers absorb damaging beams, incoming projectiles, and external blast and
-fragments. Each layer spends its local and total reserve before passing the remainder
-inward. A projectile that gets through retains only its remaining kinetic energy.
+fragments. Each layer spends reserve before passing the remainder inward. A projectile
+that gets through retains only its remaining kinetic energy.
 An armed explosive stopped on contact detonates just outside the layer; an inert or
 unarmed round stops without a burst. The blast has to spend the shield's remaining
 charge separately. Outgoing projectiles, laser designation, paintball, stock collisions,
 and radiation dose and fallout do not spend shield charge.
 
-Area effects use one incoming patch per craft. Fragments, fireballs, and effects without
-a propagating air front are judged at detonation. An atmospheric pressure front on
-course to hit a shield outside the fireball is checked again when it reaches the
-moving craft. Later dents and shove use the residual charge without spending the
-shield reserve again.
+Area effects are sampled over the exposed shield surface, not treated as a point.
+A footprint no larger than the configured patch uses both local and total capacity.
+A broader footprint spends total layer capacity only and does not create a patch.
+Existing hardened zones reduce the reserve cost only for the portion they overlap.
+The layer readout shows the latest footprint, blocked energy, and charge spent.
+
+An enclosing shield also protects other craft whose exterior part bounds lie fully inside
+it. It is charged once per burst component, not once per craft. A burst originating inside
+a layer bypasses that layer. Partially enclosed craft and craft outside but behind the shield
+do not get cover from it. Fragments, fireballs, and effects without a propagating air front
+are judged at detonation. An atmospheric pressure front on course to hit a shield outside
+the fireball is checked again against the moving shield and the craft it encloses. Later
+dents and shove use the residual pressure without spending the shield reserve again.
 
 ### Smoke test
 
@@ -166,15 +176,26 @@ not the laser-designator control.
    Check that the pressure drains charge when the front reaches the craft, not at
    detonation, and that the subsequent hull dents do not drain it again. Repeat with
    nuclear cloud visuals disabled.
+9. Put a second craft fully inside the bubble. Compare shield drain with and without
+   the guest for the same outside burst, then try an inside burst and a guest leaving
+   before a deferred front arrives. Use the footprint and debit readouts to compare
+   close effects and broad fronts with the same patch size.
 
 The preview supports up to eight nested layers on one craft. A stack shares one shape
 (a sphere or an ellipsoid with independent stretches along craft X, Y and Z), so its layers
 stay nested as the craft rotates.
 Point patches represent the same fraction of actual surface area on either shape. Each new layer has
-10 TJ total capacity and 6 TJ nominal capacity around a contact, within the selected
+10 MJ total capacity and 3 MJ nominal capacity around a contact, within the selected
 **New layer patch area** (1–100% of its surface). The readout shows the energy available
 at each layer's most recent contact, capped by the layer's remaining energy. Hits still
-deplete the local patch as well as the layer.
+deplete the local patch as well as the layer when they fit within a patch.
+
+**New layer hardening delay** and **ramp** each default to 0.5 simulated seconds.
+A localized hit that is blocked starts a zone; repeat hits keep it active without
+restarting the ramp. Hardening ends after 2 simulated seconds without a blocked
+localized hit in that zone. The **hardened damage multiplier** defaults to `0.75`:
+at full hardening the zone spends 0.75 MJ of reserve to block 1 MJ of incoming energy.
+The reduction feathers toward the zone edge with the same smoothstep curve as the shader.
 
 **New layer patch recovery delay** defaults to 2 simulated seconds, or set it to 0 for
 immediate local recovery. Each hit that absorbs energy restarts the delay only in the

@@ -7,6 +7,9 @@ public readonly record struct PreviewContact(Vehicle Craft, double DistanceMetre
                                              object Token);
 public readonly record struct PreviewSweepContact(Vehicle Craft, double Fraction, double3 OutwardNormalEcl,
                                                   object Token);
+public readonly record struct PreviewAreaContact(Vehicle Owner, double EntryDistance, double CentreDistance,
+                                                double PathEntryDistance, double3 OutwardNormalEcl,
+                                                double ProjectedArea, object Token);
 
 public static class ShieldPreview
 {
@@ -134,6 +137,73 @@ public static class ShieldPreview
 		double radius = preview.Radius(layer);
 		return Math.PI * radius * radius * preview.Shape.StretchX * preview.Shape.StretchY * preview.Shape.StretchZ
 		       * Math.Sqrt(double3.Dot(unstretched, unstretched));
+	}
+
+	public static IEnumerable<PreviewAreaContact> FindAreaEntries(Vehicle receiver, double3 originEcl, double offsetSeconds)
+	{
+		double3 receiverPosition = receiver.GetPositionEcl() + receiver.GetVelocityEcl() * offsetSeconds;
+		double3 path = receiverPosition + receiver.Asmb2Ego * receiver.MassToGeometryAsmb - originEcl;
+		double pathLength = Math.Sqrt(double3.Dot(path, path));
+		if (!(pathLength > 0.0) || !double.IsFinite(pathLength)) yield break;
+		foreach (BubblePreview bubble in Bubbles)
+		{
+			Vehicle owner = bubble.Craft;
+			if (owner.IsDisposed) continue;
+			doubleQuat eclToAsmb = owner.Asmb2Ego.Inverse();
+			double3 position = owner.GetPositionEcl() + owner.GetVelocityEcl() * offsetSeconds;
+			double3 origin = eclToAsmb * (originEcl - position) - owner.MassToGeometryAsmb;
+			double distance = Math.Sqrt(double3.Dot(origin, origin));
+			if (!(distance > 0.0) || !double.IsFinite(distance)) continue;
+			double3 towardCentre = -origin / distance;
+			double3 receiverOffset = eclToAsmb * (receiverPosition - position) - owner.MassToGeometryAsmb;
+			double3 towardReceiver = eclToAsmb * (path / pathLength);
+			foreach (BubblePreview.Layer layer in bubble.Layers)
+			{
+				double radius = bubble.Radius(layer);
+				if (!bubble.Shape.TryEntry(origin, towardCentre, radius, distance, out double entry, out double3 normal))
+					continue;
+				double pathEntry = entry;
+				if (!ReferenceEquals(receiver, owner))
+				{
+					if (!bubble.Shape.TryEntry(origin, towardReceiver, radius, pathLength, out pathEntry, out _)
+					    || !Encloses(bubble.Shape, radius, receiver, receiverOffset, eclToAsmb))
+						continue;
+				}
+				// The receiver ray orders crossings; the owner ray keeps the sampled load common to all guests.
+				var token = new LayerContact(bubble, layer);
+				double3 eclDirection = owner.Asmb2Ego * towardCentre;
+				yield return new PreviewAreaContact(owner, entry, distance, pathEntry, owner.Asmb2Ego * normal,
+					ProjectedArea(token, eclDirection), token);
+			}
+		}
+	}
+
+	private static bool Encloses(ShieldShape shape, double radius, Vehicle receiver, double3 offset, doubleQuat toShell)
+	{
+		doubleQuat receiverToShell = toShell * receiver.Asmb2Ego;
+		double3 centreOfMass = receiver.CenterOfMassAsmb;
+		ReadOnlySpan<Part> parts = receiver.Parts.Parts;
+		bool hasExterior = false;
+		foreach (Part part in parts)
+		{
+			if (part.IsAttachedInternal) continue;
+			var (min, max) = part.BoundingBoxVehicleAsmb;
+			hasExterior = true;
+			if (!shape.ContainsBox(min - centreOfMass, max - centreOfMass, receiverToShell, offset, radius))
+				return false;
+		}
+		return hasExterior;
+	}
+
+	public static double AbsorbArea(object token, Int128 epoch, double incidentJoules, double3 originEcl,
+	                               double3 outwardNormalEcl, double offsetSeconds)
+	{
+		if (token is not LayerContact contact || !IsCurrent(contact)) return 0.0;
+		Vehicle owner = contact.Bubble.Craft;
+		doubleQuat toAsmb = owner.Asmb2Ego.Inverse();
+		double3 origin = toAsmb * (originEcl - owner.GetPositionEcl() - owner.GetVelocityEcl() * offsetSeconds)
+			- owner.MassToGeometryAsmb;
+		return contact.Bubble.AbsorbArea(contact.Layer, epoch, incidentJoules, origin, toAsmb * outwardNormalEcl);
 	}
 
 	public static double Absorb(object token, Int128 epoch, double incidentJoules, double3 outwardNormalEcl)
