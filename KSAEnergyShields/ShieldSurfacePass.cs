@@ -18,14 +18,33 @@ internal static class ShieldSurfacePass
 	private const int GroupSize = 8;
 	private const int InitialZonesPerFrame = BubblePreview.MaxLayers * ShieldHitField.MaximumHits;
 	private static readonly Canvas Surfaces = new();
+	// KSA keeps plume depth on its three internal exhaust-rendering passes.
+	private static readonly FieldInfo? ExhaustRendererField = typeof(Program).GetField("_volumetricExhaustRenderer",
+		BindingFlags.NonPublic | BindingFlags.Static);
+	private static readonly FieldInfo? ExhaustPassesField = typeof(Program).Assembly
+		.GetType("KSA.VolumetricExhaustRenderer")?.GetField("_renderingPasses", BindingFlags.NonPublic | BindingFlags.Instance);
+	private static readonly FieldInfo? ExhaustInstanceCountField = typeof(Program).Assembly
+		.GetType("KSA.VolumetricExhaustRenderer")?.GetField("_instanceCount", BindingFlags.NonPublic | BindingFlags.Instance);
+	private static readonly MethodInfo? FindMaxExhaustPass = typeof(Program).Assembly
+		.GetType("KSA.VolumetricExhaustRenderer")?.GetMethod("FindMaxPassToRender", BindingFlags.NonPublic | BindingFlags.Instance);
+	private static readonly FieldInfo? PlumeDepthField = typeof(Program).Assembly
+		.GetType("KSA.VolumetricExhaustRenderer+ExhaustRenderingPass")?
+		.GetField("_plumeDepthTarget", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+	private static readonly PropertyInfo? ExhaustDisabledProperty = typeof(Program).Assembly
+		.GetType("KSA.VolumetricExhaustRenderer")?.GetProperty("Disabled", BindingFlags.Public | BindingFlags.Instance);
+	private static readonly FieldInfo? GhostOrbMultiplierField = typeof(SunbloomRenderer)
+		.GetField("_sunGlowGhostOrbMultiplier", BindingFlags.NonPublic | BindingFlags.Instance);
+	private static readonly FieldInfo? BentOrbMultiplierField = typeof(SunbloomRenderer)
+		.GetField("_sunGlowBentOrbMultiplier", BindingFlags.NonPublic | BindingFlags.Instance);
 	private static Harmony? _harmony;
 	private static ComputePipelineWrapper? _pipeline;
-	private static IRenderImage? _colour, _depth;
+	private static IRenderImage? _colour, _depth, _plumeDepth0, _plumeDepth1, _plumeDepth2;
 	private static BufferEx? _zonesBuffer;
 	private static MappedMemory? _zonesMemory;
 	private static int _framesInFlight;
 	private static int _zonesPerFrame;
 	private static bool _failed;
+	private static bool _flareFailed;
 
 	internal static void Install()
 	{
@@ -33,10 +52,18 @@ internal static class ShieldSurfacePass
 		try
 		{
 			var target = typeof(SunbloomRenderer).GetMethod(nameof(SunbloomRenderer.Render),
-				[typeof(CommandBuffer), typeof(IViewport), typeof(int)]) ?? throw new MissingMethodException(nameof(SunbloomRenderer.Render));
-			var prefix = typeof(ShieldSurfacePass).GetMethod(nameof(BeforeBloom), BindingFlags.NonPublic | BindingFlags.Static)!;
+				[typeof(CommandBuffer), typeof(IViewport), typeof(int)])
+				?? throw new MissingMethodException(nameof(SunbloomRenderer), nameof(SunbloomRenderer.Render));
+			var sunbloom = typeof(SunbloomRenderer).GetMethod("UpdateShaderPass",
+				[typeof(SunFlareData), typeof(IViewport), typeof(int)])
+				?? throw new MissingMethodException(nameof(SunbloomRenderer), "UpdateShaderPass");
+			var surfacePostfix = typeof(ShieldSurfacePass).GetMethod(nameof(AfterSunbloom), BindingFlags.NonPublic | BindingFlags.Static)!;
+			var flarePrefix = typeof(ShieldSurfacePass).GetMethod(nameof(BeforeSunbloom), BindingFlags.NonPublic | BindingFlags.Static)!;
+			var flareFinalizer = typeof(ShieldSurfacePass).GetMethod(nameof(RestoreFlareSettings), BindingFlags.NonPublic | BindingFlags.Static)!;
 			_harmony = new Harmony(HarmonyId);
-			_harmony.Patch(target, prefix: new HarmonyMethod(prefix));
+			_harmony.Patch(target, postfix: new HarmonyMethod(surfacePostfix));
+			_harmony.Patch(sunbloom, prefix: new HarmonyMethod(flarePrefix),
+				finalizer: new HarmonyMethod(flareFinalizer));
 		}
 		catch (Exception exception)
 		{
@@ -50,10 +77,10 @@ internal static class ShieldSurfacePass
 		_harmony = null;
 		ReleasePipeline();
 		_failed = false;
+		_flareFailed = false;
 	}
 
-	// Scene colour and resolved depth are available together here, even with the HUD hidden.
-	private static void BeforeBloom(CommandBuffer __0, IViewport __1, int __2)
+	private static void AfterSunbloom(CommandBuffer __0, IViewport __1, int __2)
 	{
 		if (_failed || !ReferenceEquals(__1, Program.MainViewport)
 		    || ShieldPreview.ActiveBubbles.Count == 0) return;
@@ -69,15 +96,17 @@ internal static class ShieldSurfacePass
 				if (!bubble.Craft.IsDisposed)
 					bubble.CollectSurfaces(camera, Surfaces);
 			if (Surfaces.Items.Count == 0) return;
-			EnsurePipeline(colour, depth, Surfaces.Zones.Count);
+			(IRenderImage plumeDepth0, IRenderImage plumeDepth1, IRenderImage plumeDepth2) = ExhaustDepths(depth);
+			EnsurePipeline(colour, depth, plumeDepth0, plumeDepth1, plumeDepth2, Surfaces.Zones.Count);
 			// The GPU can still be reading the patch data for earlier frames.
 			int frame = __2 % _framesInFlight;
 			int zoneOffset = frame * _zonesPerFrame;
 			CollectionsMarshal.AsSpan(Surfaces.Zones).CopyTo(_zonesMemory!.Value.AsSpan<Zone>().Slice(zoneOffset, _zonesPerFrame));
 
-			Span<VkImageMemoryBarrier2> images = stackalloc VkImageMemoryBarrier2[1];
+			Span<VkImageMemoryBarrier2> images = stackalloc VkImageMemoryBarrier2[2];
 			BarrierBatch prepare = new(images);
 			prepare.Add(colour, ImageBarrierInfo.Presets.StorageReadWriteC);
+			prepare.Add(depth, ImageBarrierInfo.Presets.DepthSampledReadC);
 			prepare.SubmitAndFlush(__0);
 
 			try
@@ -118,6 +147,7 @@ internal static class ShieldSurfacePass
 			{
 				BarrierBatch restore = new(images);
 				restore.Add(colour, ImageBarrierInfo.Presets.StorageReadFc);
+				restore.Add(depth, ImageBarrierInfo.Presets.DepthSampledReadVfc);
 				restore.SubmitAndFlush(__0);
 			}
 		}
@@ -132,10 +162,91 @@ internal static class ShieldSurfacePass
 		}
 	}
 
-	private static void EnsurePipeline(IRenderImage colour, IRenderImage depth, int requiredZones)
+	private static void BeforeSunbloom(object __instance, SunFlareData __0, IViewport __1,
+	                                   out FlareSettingsState __state)
+	{
+		__state = default;
+		if (_failed || _flareFailed || !__0.ShowFlare || __0.SunDot <= 0f
+		    || !ReferenceEquals(__1, Program.MainViewport) || ShieldPreview.ActiveBubbles.Count == 0)
+			return;
+
+		try
+		{
+			if (Program.GetRenderCamera() is not { } camera) return;
+			float2 sunUv = __0.ScreenspaceSunPosition;
+			if (!float.IsFinite(sunUv.X) || !float.IsFinite(sunUv.Y)) return;
+
+			float4x4 inverseProjection = camera.VPInv.viewProjection;
+			double3 originEgo = Unproject(inverseProjection, sunUv, 1f);
+			double3 middleEgo = Unproject(inverseProjection, sunUv, 0.5f);
+			double3 directionEgo = middleEgo - originEgo;
+			double directionLength = Math.Sqrt(double3.Dot(directionEgo, directionEgo));
+			if (!(directionLength > 0.0) || !double.IsFinite(directionLength)) return;
+			directionEgo /= directionLength;
+			double3 originEcl = camera.EgoToEcl(originEgo);
+			float transmission = 1f;
+
+			foreach (BubblePreview bubble in ShieldPreview.ActiveBubbles)
+			{
+				Vehicle craft = bubble.Craft;
+				if (craft.IsDisposed) continue;
+				doubleQuat eclToAsmb = craft.Asmb2Ego.Inverse();
+				double3 fromCentre = eclToAsmb * (originEcl - craft.GetPositionEcl())
+				                     - craft.MassToGeometryAsmb;
+				double3 directionAsmb = eclToAsmb * directionEgo;
+
+				foreach (BubblePreview.Layer layer in bubble.Layers)
+				{
+					if (!bubble.Shape.TryFirstBoundary(fromCentre, directionAsmb, bubble.Radius(layer),
+					                                   double.PositiveInfinity, out _, out double3 normal))
+						continue;
+					double3 parameter = bubble.Shape.ParameterFromNormal(normal);
+					double3 areaDirection = bubble.Shape.EqualAreaDirection(parameter);
+					transmission *= 1f - bubble.SurfaceOpacity(layer, areaDirection);
+				}
+			}
+
+			if (transmission >= 1f
+			    || GhostOrbMultiplierField?.GetValue(__instance) is not float ghost
+			    || BentOrbMultiplierField?.GetValue(__instance) is not float bent)
+				return;
+			__state = new FlareSettingsState(ghost, bent, true);
+			GhostOrbMultiplierField.SetValue(__instance, ghost * transmission);
+			BentOrbMultiplierField.SetValue(__instance, bent * transmission);
+		}
+		catch (Exception exception)
+		{
+			_flareFailed = true;
+			Console.WriteLine($"[KSAEnergyShields] Lens flare occlusion failed: {exception}");
+		}
+	}
+
+	private static Exception? RestoreFlareSettings(Exception? __exception, object __instance,
+	                                               FlareSettingsState __state)
+	{
+		if (__state.Active)
+		{
+			GhostOrbMultiplierField?.SetValue(__instance, __state.Ghost);
+			BentOrbMultiplierField?.SetValue(__instance, __state.Bent);
+		}
+		return __exception;
+	}
+
+	private static double3 Unproject(float4x4 inverseProjection, float2 uv, float depth)
+	{
+		float4 point = float4.Transform(new float4(uv.X * 2f - 1f, uv.Y * 2f - 1f, depth, 1f), inverseProjection);
+		return new double3(point.X / point.W, point.Y / point.W, point.Z / point.W);
+	}
+
+	private readonly record struct FlareSettingsState(float Ghost, float Bent, bool Active);
+
+	private static void EnsurePipeline(IRenderImage colour, IRenderImage depth,
+	                                    IRenderImage plumeDepth0, IRenderImage plumeDepth1, IRenderImage plumeDepth2,
+	                                    int requiredZones)
 	{
 		if (_pipeline is not null && ReferenceEquals(_colour, colour) && ReferenceEquals(_depth, depth)
-		    && _zonesPerFrame >= requiredZones) return;
+		    && ReferenceEquals(_plumeDepth0, plumeDepth0) && ReferenceEquals(_plumeDepth1, plumeDepth1)
+		    && ReferenceEquals(_plumeDepth2, plumeDepth2) && _zonesPerFrame >= requiredZones) return;
 		int previousCapacity = _zonesPerFrame;
 		ReleasePipeline();
 		if (!ModLibrary.TryGet<ShaderReference>("KSAEnergyShieldsSurface", out var shader) || shader is null)
@@ -162,7 +273,8 @@ internal static class ShieldSurfacePass
 		[
 			new() { Size = (ByteSize32)Marshal.SizeOf<Push>(), StageFlags = VkShaderStageFlags.ComputeBit }
 		];
-		var pipeline = new ComputePipelineWrapper([colour], [depth], default, default, shader,
+		var pipeline = new ComputePipelineWrapper([colour], [depth, plumeDepth0, plumeDepth1, plumeDepth2],
+			default, default, shader,
 			default, ranges, renderer.MaxFramesInFlight, renderer, "Energy shields",
 			Program.PointClampedSampler, Program.LinearClampedSampler, storageBuffers: [zonesBuffer.VkBuffer]);
 		if (!pipeline.IsValid)
@@ -173,6 +285,36 @@ internal static class ShieldSurfacePass
 		_pipeline = pipeline;
 		_colour = colour;
 		_depth = depth;
+		_plumeDepth0 = plumeDepth0;
+		_plumeDepth1 = plumeDepth1;
+		_plumeDepth2 = plumeDepth2;
+	}
+
+	private static (IRenderImage, IRenderImage, IRenderImage) ExhaustDepths(IRenderImage fallback)
+	{
+		IRenderImage first = fallback, second = fallback, third = fallback;
+		object? renderer = ExhaustRendererField?.GetValue(null);
+		if (renderer is null || ExhaustDisabledProperty?.GetValue(renderer) is true
+		    || ExhaustInstanceCountField?.GetValue(renderer) is not int instanceCount || instanceCount <= 0
+		    || FindMaxExhaustPass?.Invoke(renderer, null) is not int maxPass
+		    || ExhaustPassesField?.GetValue(renderer) is not Array passes || PlumeDepthField is null)
+			return (first, second, third);
+
+		int count = 0;
+		// KSA leaves depth from tiers it skips untouched.
+		int renderedPasses = Math.Clamp(maxPass + 1, 0, passes.Length);
+		for (int i = 0; i < renderedPasses; i++)
+		{
+			object? pass = passes.GetValue(i);
+			if (pass is null || PlumeDepthField.GetValue(pass) is not IRenderImage image) continue;
+			switch (count++)
+			{
+				case 0: first = image; break;
+				case 1: second = image; break;
+				case 2: third = image; break;
+			}
+		}
+		return (first, second, third);
 	}
 
 	private static void ReleasePipeline()
@@ -187,6 +329,7 @@ internal static class ShieldSurfacePass
 		_zonesBuffer = null;
 		_pipeline = null;
 		_colour = _depth = null;
+		_plumeDepth0 = _plumeDepth1 = _plumeDepth2 = null;
 		_zonesPerFrame = 0;
 	}
 

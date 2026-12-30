@@ -159,6 +159,13 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 	private float4 ColourAt(double charge)
 		=> ShieldColorCurve.Blend(mainCurve.Sample((float)charge), hitCurve.Sample((float)charge));
 
+	internal float SurfaceOpacity(Layer layer, double3 areaDirection)
+	{
+		double charge = _animation is null ? layer.Reserve.LocalStress(areaDirection) : layer.Reserve.TotalStress;
+		if (_animation is null && charge == 0.0) return 0f;
+		return Math.Clamp(ColourAt(charge).W, 0f, 1f);
+	}
+
 	internal sealed class Layer(int index, double patchPercent, double localRecoveryDelaySeconds, ShieldHardening hardening)
 	{
 		internal int Index { get; } = index;

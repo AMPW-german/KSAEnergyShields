@@ -3,6 +3,9 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 1, binding = 0, rgba16f) uniform image2D sceneColor;
 layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 2) uniform sampler2D plumeDepth0;
+layout(set = 1, binding = 3) uniform sampler2D plumeDepth1;
+layout(set = 1, binding = 4) uniform sampler2D plumeDepth2;
 
 struct Zone
 {
@@ -10,7 +13,7 @@ struct Zone
 	vec4 colour;
 };
 
-layout(std430, set = 1, binding = 2) readonly buffer Zones
+layout(std430, set = 1, binding = 5) readonly buffer Zones
 {
 	Zone patches[];
 };
@@ -31,6 +34,14 @@ vec3 unproject(vec2 uv, float z)
 {
 	vec4 p = pc.invViewProjection * vec4(uv * 2.0 - 1.0, z, 1.0);
 	return p.xyz / p.w;
+}
+
+float depthLimit(sampler2D depthImage, vec2 uv, vec3 nearPoint, vec3 ray)
+{
+	ivec2 size = textureSize(depthImage, 0);
+	ivec2 pixel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
+	float z = texelFetch(depthImage, pixel, 0).r;
+	return z > 0.0 ? dot(unproject(uv, z) - nearPoint, ray) : 1e30;
 }
 
 mat3 sphereTransform()
@@ -61,8 +72,10 @@ void main()
 	float along = -dot(origin, direction);
 	vec3 crossRay = cross(origin, direction);
 	float impact = length(crossRay);
-	float z = texelFetch(sceneDepth, pixel, 0).r;
-	float limit = z > 0.0 ? dot(unproject(uv, z) - nearPoint, ray) : 1e30;
+	float limit = min(depthLimit(sceneDepth, uv, nearPoint, ray),
+		min(depthLimit(plumeDepth0, uv, nearPoint, ray),
+		min(depthLimit(plumeDepth1, uv, nearPoint, ray),
+		    depthLimit(plumeDepth2, uv, nearPoint, ray))));
 	float closest = along * radius / scale;
 	if (impact >= 1.0 && closest <= 0.0) return;
 

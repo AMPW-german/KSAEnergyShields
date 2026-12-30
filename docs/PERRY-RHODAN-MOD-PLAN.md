@@ -118,8 +118,15 @@ whether contour support needs more information without committing to a full cont
 
 ## Shield rendering
 
-The preview composites analytic spheres and ellipsoids against KSA's resolved scene depth
-before bloom. The same surface is visible from both sides and requires no tessellation.
+The preview composites analytic spheres and ellipsoids after KSA finishes scene, exhaust and
+sunbloom composition, but before overall bloom. It scales KSA's lens-flare ghost and bent-orb
+multipliers by the transmission along the camera-to-sun ray, without changing its sun glow. Exhaust
+in front of the shell stays bright and blooms normally; exhaust behind it is attenuated by shield
+opacity before bloom. The pass tests scene depth and only the exhaust-pass plume depths rendered
+this frame, since KSA leaves skipped tiers untouched. KSA's `UpdateShaderPass` overwrites flare
+buffer data from renderer settings, so the hook scales the ghost/bent multipliers only around that
+write and restores them afterward. The same surface is visible from both sides and requires no
+tessellation.
 For hit visuals, `BubblePreview` owns contact tracking and delegates drawing to an injected
 `IShieldHitAnimation`; later a part template can select that implementation instead of
 deriving another preview class. See the README for the StarMap registration contract.

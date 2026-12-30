@@ -64,6 +64,30 @@ internal sealed class ShieldShape
 		return true;
 	}
 
+	internal bool TryFirstBoundary(double3 fromCentre, double3 unitDirection, double radius, double reach,
+	                               out double distance, out double3 normal)
+	{
+		distance = default;
+		normal = default;
+		double3 origin = Unstretch(fromCentre);
+		double3 direction = Unstretch(unitDirection);
+		double a = double3.Dot(direction, direction);
+		double b = double3.Dot(origin, direction);
+		double c = double3.Dot(origin, origin) - radius * radius;
+		double discriminant = b * b - a * c;
+		if (!(a > 0.0 && discriminant > 0.0)) return false;
+
+		double root = Math.Sqrt(discriminant);
+		double first = (-b - root) / a;
+		double second = (-b + root) / a;
+		double hit = first >= 0.0 ? first : second;
+		if (!(hit >= 0.0 && hit < reach) || !double.IsFinite(hit)) return false;
+
+		distance = hit;
+		normal = NormalFromParameter(Unit(Unstretch(fromCentre + unitDirection * hit)));
+		return true;
+	}
+
 	internal bool TrySweepEntry(double3 fromCentreAtSample, double3 step, double3 craftVelocity,
 	                           double startOffsetSeconds, double durationSeconds, double radius,
 	                           out double fraction, out double3 normal)

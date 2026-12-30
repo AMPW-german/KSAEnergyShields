@@ -48,6 +48,35 @@ public sealed class ShieldShapeTests
 	}
 
 	[Fact]
+	public void FirstBoundaryFindsNearSurfaceOrExitAndHonoursReach()
+	{
+		var sphere = new ShieldShape(new double3(1, 1, 1));
+
+		Assert.True(sphere.TryFirstBoundary(new double3(-5, 0, 0), new double3(1, 0, 0), 2, 10,
+			out double entry, out double3 entryNormal));
+		Assert.Equal(3, entry, 12);
+		Assert.Equal(-1, entryNormal.X, 12);
+
+		Assert.True(sphere.TryFirstBoundary(double3.Zero, new double3(1, 0, 0), 2, 10,
+			out double exit, out double3 exitNormal));
+		Assert.Equal(2, exit, 12);
+		Assert.Equal(1, exitNormal.X, 12);
+		Assert.False(sphere.TryFirstBoundary(new double3(-5, 0, 0), new double3(1, 0, 0), 2, 2.9,
+			out _, out _));
+	}
+
+	[Fact]
+	public void FirstBoundaryUsesTheEllipsoidStretchForAnInsideRay()
+	{
+		var oval = new ShieldShape(new double3(2, 1, 1));
+
+		Assert.True(oval.TryFirstBoundary(double3.Zero, new double3(1, 0, 0), 2, 10,
+			out double distance, out double3 normal));
+		Assert.Equal(4, distance, 12);
+		Assert.Equal(1, normal.X, 12);
+	}
+
+	[Fact]
 	public void ProjectileSweepRemovesCraftDriftAtBothEndsOfTheSubstep()
 	{
 		var oval = new ShieldShape(new double3(2, 1, 1));
