@@ -11,8 +11,10 @@ public class KSAEnergyShields
 	private string? _modDirectory;
 	private IDisposable? _beamRegistration;
 	private string _beamStatus = "Checking for KSArmory...";
+	private string _pressureStatus = "Checking the KSA aerodynamic hook...";
 	private float _nextPatchPercent = 5f;
 	private float _nextPatchRecoveryDelay = (float)ShieldReserve.DefaultLocalRecoveryDelaySeconds;
+	private float _nextDynamicPressureAbsorptionPercent;
 	private float _hardeningDelay = (float)ShieldHardening.Default.Delay;
 	private float _hardeningRamp = (float)ShieldHardening.Default.Ramp;
 	private float _hardeningMultiplier = (float)ShieldHardening.Default.Multiplier;
@@ -31,7 +33,9 @@ public class KSAEnergyShields
 	{
 		if (_modDirectory is null || _beamRegistration is not null) return;
 		ShieldSurfacePass.Install();
+		_pressureStatus = ShieldPressurePass.Install();
 		(_beamRegistration, _beamStatus) = OptionalBeamAdapter.Connect(_modDirectory);
+		Console.WriteLine($"[KSAEnergyShields] {_pressureStatus}");
 		Console.WriteLine($"[KSAEnergyShields] {_beamStatus}");
 	}
 
@@ -55,6 +59,7 @@ public class KSAEnergyShields
 		if (ImGui.Begin("Energy Shields Preview"))
 		{
 			ImGui.TextDisabled(_beamStatus);
+			ImGui.TextDisabled(_pressureStatus);
 			if (ImGui.BeginCombo("New bubble hit animation", _nextAnimation ?? "Default"))
 			{
 				if (ImGui.Selectable("Default", _nextAnimation is null))
@@ -69,6 +74,11 @@ public class KSAEnergyShields
 			if (ImGui.InputFloat("New layer patch recovery delay (s)", ref _nextPatchRecoveryDelay))
 				_nextPatchRecoveryDelay = float.IsFinite(_nextPatchRecoveryDelay)
 					? Math.Max(0f, _nextPatchRecoveryDelay) : (float)ShieldReserve.DefaultLocalRecoveryDelaySeconds;
+			if (ImGui.SliderFloat("New bubble dynamic pressure absorption (%)",
+				ref _nextDynamicPressureAbsorptionPercent, 0f, 100f, "%.0f"))
+				_nextDynamicPressureAbsorptionPercent = float.IsFinite(_nextDynamicPressureAbsorptionPercent)
+					? Math.Clamp(_nextDynamicPressureAbsorptionPercent, 0f, 100f) : 0f;
+			ImGui.TextDisabled("Pressure shielding uses 1% of airflow work for balance; drag remains full and static pressure is unchanged.");
 			EditHardeningTime("New layer hardening delay (s)", ref _hardeningDelay);
 			EditHardeningTime("New layer hardening ramp (s)", ref _hardeningRamp);
 			ImGui.SliderFloat("New layer hardened damage multiplier", ref _hardeningMultiplier, 0.01f, 1f, "%.2fx");
@@ -89,6 +99,7 @@ public class KSAEnergyShields
 					{
 						var bubble = ShieldPreview.CreateBubble(controlled, new double3(_stretchX, _stretchY, _stretchZ),
 							_nextAnimation, _mainCurve, _hitCurve);
+						bubble.SetDynamicPressureAbsorptionPercent(_nextDynamicPressureAbsorptionPercent);
 						bubble.AddLayer(_nextPatchPercent, _nextPatchRecoveryDelay, hardening, Universe.GetElapsedTime().Nanoseconds);
 						ShieldPreview.Add(bubble);
 					}
@@ -107,6 +118,15 @@ public class KSAEnergyShields
 				ImGui.PushID(preview.Craft.Id);
 				if (ImGui.CollapsingHeader($"Shield on {preview.Craft.Id}"))
 				{
+					float absorption = preview.DynamicPressureAbsorptionPercent;
+					if (ImGui.SliderFloat("Dynamic pressure absorption (%)", ref absorption, 0f, 100f, "%.0f"))
+						preview.SetDynamicPressureAbsorptionPercent(absorption);
+					BubblePreview.PressureReadout pressure = preview.LastPressureReadout;
+					ImGui.TextDisabled($"Last pressure sample: {pressure.Speed:0.##} m/s, " +
+						$"{pressure.Density:0.####} kg/m^3, {pressure.Area:0.##} m^2, dt {pressure.Dt:0.####} s");
+					ImGui.TextDisabled($"Pressure energy: {FormatEnergy(pressure.AbsorbedJoules)} / " +
+						$"{FormatEnergy(pressure.RequestedJoules)} requested");
+
 					float stretchX = (float)preview.Shape.StretchX;
 					float stretchY = (float)preview.Shape.StretchY;
 					float stretchZ = (float)preview.Shape.StretchZ;
@@ -120,13 +140,18 @@ public class KSAEnergyShields
 					for (int layerIndex = preview.Layers.Count - 1; layerIndex >= 0; layerIndex--)
 					{
 						BubblePreview.Layer layer = preview.Layers[layerIndex];
-						ShieldReserve reserve = layer.Reserve;
-						ImGui.Text($"Layer {layerIndex + 1} ({preview.Radius(layer):0.0} m): {reserve.RemainingJoules / 1e6:0.0} / {reserve.TotalJoules / 1e6:0.0} MJ");
-						double local = layer.LastPatchDirection is { } direction
-							? reserve.LocalRemaining(direction) : reserve.FreshPointRemaining;
-						ImGui.TextDisabled($"  Point: {local / 1e6:0.0} / {reserve.PointJoules / 1e6:0.0} MJ " +
-							$"({reserve.PatchPercent:0}% area, {reserve.LocalRecoveryDelaySeconds:0.###} s delay)");
-						ImGui.TextDisabled($"  Last load: {layer.LastCoverage:0.##}% area, {layer.LastLoad.Blocked / 1e6:0.###} MJ blocked, {layer.LastLoad.Spent / 1e6:0.###} MJ spent");
+						lock (layer.Sync)
+						{
+							ShieldReserve reserve = layer.Reserve;
+							ImGui.Text($"Layer {layerIndex + 1} ({preview.Radius(layer):0.0} m): " +
+								$"{FormatEnergy(reserve.RemainingJoules)} / {FormatEnergy(reserve.TotalJoules)}");
+							double local = layer.LastPatchDirection is { } direction
+								? reserve.LocalRemaining(direction) : reserve.FreshPointRemaining;
+							ImGui.TextDisabled($"  Point: {FormatEnergy(local)} / {FormatEnergy(reserve.PointJoules)} " +
+								$"({reserve.PatchPercent:0}% area, {reserve.LocalRecoveryDelaySeconds:0.###} s delay)");
+							ImGui.TextDisabled($"  Last load: {layer.LastCoverage:0.##}% area, " +
+								$"{FormatEnergy(layer.LastLoad.Blocked)} blocked, {FormatEnergy(layer.LastLoad.Spent)} spent");
+						}
 					}
 					if (preview.Layers.Count < BubblePreview.MaxLayers && ImGui.Button("Add outer layer"))
 						preview.AddLayer(_nextPatchPercent, _nextPatchRecoveryDelay, hardening, Universe.GetElapsedTime().Nanoseconds);
@@ -143,6 +168,15 @@ public class KSAEnergyShields
 	{
 		if (ImGui.InputFloat(label, ref seconds))
 			seconds = float.IsFinite(seconds) ? Math.Max(0f, seconds) : 0.5f;
+	}
+
+	private static string FormatEnergy(double joules)
+	{
+		if (joules >= 1e12) return $"{joules / 1e12:0.###} TJ";
+		if (joules >= 1e9) return $"{joules / 1e9:0.###} GJ";
+		if (joules >= 1e6) return $"{joules / 1e6:0.###} MJ";
+		if (joules >= 1e3) return $"{joules / 1e3:0.###} kJ";
+		return $"{joules:0.###} J";
 	}
 
 	private static void DrawCurve(string label, ShieldColorCurve curve)
@@ -184,6 +218,7 @@ public class KSAEnergyShields
 		_beamRegistration?.Dispose();
 		_beamRegistration = null;
 		ShieldPreview.Clear();
+		ShieldPressurePass.Remove();
 		ShieldSurfacePass.Remove();
 	}
 }

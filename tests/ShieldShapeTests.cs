@@ -165,6 +165,18 @@ public sealed class ShieldShapeTests
 	}
 
 	[Theory]
+	[InlineData(1, 1, 1, 1, 10, Math.PI * 100)]
+	[InlineData(2, 1, 1, 1, 10, Math.PI * 100)]
+	[InlineData(1, 2, 3, 0, 10, Math.PI * 300)]
+	public void ProjectedAreaMatchesTheEllipsoidCrossSection(
+		double stretchX, double stretchY, double stretchZ, double directionX, double radius, double expected)
+	{
+		var shape = new ShieldShape(new double3(stretchX, stretchY, stretchZ));
+
+		Assert.Equal(expected, shape.ProjectedArea(new double3(directionX, Math.Sqrt(1.0 - directionX * directionX), 0.0), radius), 9);
+	}
+
+	[Theory]
 	[InlineData(1, 32, 64, 0.5)]
 	[InlineData(64, 32, 1, 0.5)]
 	[InlineData(1, 32, 64, 0.2)]

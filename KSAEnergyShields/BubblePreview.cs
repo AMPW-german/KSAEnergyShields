@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Threading;
 using Brutal.Numerics;
 using KSA;
 
@@ -8,34 +9,117 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
                                     ShieldColorCurve mainCurve, ShieldColorCurve hitCurve)
 {
 	internal const int MaxLayers = 8;
-    //internal const double LayerCapacityJoules = 10e12;
-    //internal const double LayerPointJoules = 6e12;
     internal const double LayerCapacityJoules = 10e6;
     internal const double LayerPointJoules = 3e6;
     private IShieldHitAnimation? _animation = animation;
+	private readonly object _pressureGate = new();
 	private readonly List<Layer> _layers = [];
+	private float _dynamicPressureAbsorptionPercent;
+	private Int128? _effectivePressureEpoch;
+	private double _effectivePeakPressurePa;
 
 	public Vehicle Craft { get; } = craft;
 	internal ShieldShape Shape { get; private set; } = shape;
 	internal IReadOnlyList<Layer> Layers => _layers;
+	internal float DynamicPressureAbsorptionPercent => Volatile.Read(ref _dynamicPressureAbsorptionPercent);
+	internal PressureReadout LastPressureReadout
+	{
+		get
+		{
+			lock (_pressureGate) return _lastPressureReadout;
+		}
+	}
+	private PressureReadout _lastPressureReadout;
 
-	internal void SetStretch(double3 stretch) => Shape = new ShieldShape(stretch);
+	internal void SetStretch(double3 stretch)
+	{
+		lock (_pressureGate) Shape = new ShieldShape(stretch);
+	}
+
+	internal void SetDynamicPressureAbsorptionPercent(float percent)
+		=> Volatile.Write(ref _dynamicPressureAbsorptionPercent,
+			float.IsFinite(percent) ? Math.Clamp(percent, 0f, 100f) : 0f);
 
 	internal void AddLayer(double patchPercent, double localRecoveryDelaySeconds, ShieldHardening hardening, Int128 epoch)
 	{
-		if (_layers.Count >= MaxLayers) return;
-		var layer = new Layer(_layers.Count, patchPercent, localRecoveryDelaySeconds, hardening);
-		layer.Reserve.Advance(epoch);
-		_layers.Add(layer);
+		lock (_pressureGate)
+		{
+			if (_layers.Count >= MaxLayers) return;
+			var layer = new Layer(_layers.Count, patchPercent, localRecoveryDelaySeconds, hardening);
+			layer.Reserve.Advance(epoch);
+			_layers.Add(layer);
+		}
 	}
 
 	internal void Advance(Int128 epoch)
 	{
-		foreach (Layer layer in _layers) layer.Reserve.Advance(epoch);
+		lock (_pressureGate)
+			foreach (Layer layer in _layers)
+				lock (layer.Sync)
+					layer.Reserve.Advance(epoch);
 	}
 
 	internal double Radius(Layer layer)
 		=> Math.Max(double.IsFinite(Craft.MeanRadius) ? Craft.MeanRadius : 0.0, 2.0) * (1.25 + layer.Index * 0.2);
+
+	internal double PressureProjectedArea(double3 unitFlowDirection)
+	{
+		lock (_pressureGate)
+			return _layers.Count == 0 ? 0.0 : Shape.ProjectedArea(unitFlowDirection, Radius(_layers[^1]));
+	}
+
+	internal void RecordEffectiveDynamicPressure(Int128 epoch, double pressurePa)
+	{
+		if (!double.IsFinite(pressurePa) || pressurePa < 0.0) return;
+		lock (_pressureGate)
+		{
+			if (_effectivePressureEpoch != epoch)
+			{
+				_effectivePressureEpoch = epoch;
+				_effectivePeakPressurePa = 0.0;
+			}
+			_effectivePeakPressurePa = Math.Max(_effectivePeakPressurePa, pressurePa);
+		}
+	}
+
+	internal bool TryGetEffectivePeakPressure(Int128 epoch, out double pressurePa)
+	{
+		lock (_pressureGate)
+		{
+			pressurePa = _effectivePeakPressurePa;
+			return _effectivePressureEpoch == epoch;
+		}
+	}
+
+	internal void RecordPressureReadout(double density, double speed, double area, double dt,
+	                                  double requestedJoules, double absorbedJoules)
+	{
+		lock (_pressureGate)
+			_lastPressureReadout = new PressureReadout(density, speed, area, dt, requestedJoules, absorbedJoules);
+	}
+
+	internal double AbsorbDynamicPressure(Int128 epoch, double incidentJoules, double3 unitFlowDirection)
+	{
+		if (!double.IsFinite(incidentJoules) || !(incidentJoules > 0.0)) return 0.0;
+		lock (_pressureGate)
+		{
+			double absorbed = 0.0;
+			double remaining = incidentJoules;
+			for (int i = _layers.Count - 1; i >= 0 && remaining > 0.0; i--)
+			{
+				Layer layer = _layers[i];
+				lock (layer.Sync)
+				{
+					ShieldLoad load = layer.Reserve.Absorb(epoch, unitFlowDirection, remaining, null, 100.0, default);
+					layer.LastLoad = load;
+					layer.LastCoverage = 100.0;
+					absorbed += load.Blocked;
+					remaining -= load.Blocked;
+				}
+			}
+			return absorbed;
+		}
+	}
 
 	internal double Absorb(Layer layer, Int128 epoch, double incidentJoules, double3 outwardNormalEcl)
 	{
@@ -56,21 +140,24 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 	private double ApplyLoad(Layer layer, Int128 epoch, double incidentJoules, double3 areaDirection,
 	                         double coverage, ReadOnlySpan<ShieldShape.Exposure> exposure)
 	{
-		ShieldLoad load = layer.Reserve.Absorb(epoch, areaDirection, incidentJoules, Shape, coverage, exposure);
-		layer.LastLoad = load;
-		layer.LastCoverage = coverage;
-		if (coverage <= layer.Reserve.PatchPercent)
+		lock (layer.Sync)
 		{
-			layer.LastPatchDirection = areaDirection;
-			if (load.Blocked > 0.0)
+			ShieldLoad load = layer.Reserve.Absorb(epoch, areaDirection, incidentJoules, Shape, coverage, exposure);
+			layer.LastLoad = load;
+			layer.LastCoverage = coverage;
+			if (coverage <= layer.Reserve.PatchPercent)
 			{
-				long now = Stopwatch.GetTimestamp();
-				ShieldReserve? patchReserve = _animation is null ? layer.Reserve : null;
-				layer.Hits.Prune(now, HitLifetimeSeconds, patchReserve);
-				layer.Hits.Add(areaDirection, load.Blocked, now, patchReserve);
+				layer.LastPatchDirection = areaDirection;
+				if (load.Blocked > 0.0)
+				{
+					long now = Stopwatch.GetTimestamp();
+					ShieldReserve? patchReserve = _animation is null ? layer.Reserve : null;
+					layer.Hits.Prune(now, HitLifetimeSeconds, patchReserve);
+					layer.Hits.Add(areaDirection, load.Blocked, now, patchReserve);
+				}
 			}
+			return load.Blocked;
 		}
-		return load.Blocked;
 	}
 
 	private double HitLifetimeSeconds { get; set; } = Lifetime(animation);
@@ -96,7 +183,8 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 		long now = Stopwatch.GetTimestamp();
 
 		foreach (Layer layer in _layers)
-			AddLayer(layer);
+			lock (layer.Sync)
+				AddLayer(layer);
 
 		if (_animation is { } custom)
 			DrawCustomHits(custom);
@@ -143,8 +231,13 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 				foreach (Layer layer in _layers)
 				{
 					double radius = Radius(layer);
-					layer.Hits.Prune(now, HitLifetimeSeconds);
-					foreach (ShieldHitField.Hit hit in layer.Hits.Hits)
+					ShieldHitField.Hit[] hits;
+					lock (layer.Sync)
+					{
+						layer.Hits.Prune(now, HitLifetimeSeconds);
+						hits = layer.Hits.Hits.ToArray();
+					}
+					foreach (ShieldHitField.Hit hit in hits)
 					{
 						double3 parameter = Shape.ParameterFromEqualArea(hit.AreaDirection);
 						double3 pointAsmb = centre + Shape.SurfacePoint(parameter, radius);
@@ -170,13 +263,17 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 
 	internal float SurfaceOpacity(Layer layer, double3 areaDirection)
 	{
-		double charge = _animation is null ? layer.Reserve.LocalStress(areaDirection) : layer.Reserve.TotalStress;
-		if (_animation is null && charge == 0.0) return 0f;
-		return Math.Clamp(ColourAt(charge).W, 0f, 1f);
+		lock (layer.Sync)
+		{
+			double charge = _animation is null ? layer.Reserve.LocalStress(areaDirection) : layer.Reserve.TotalStress;
+			if (_animation is null && charge == 0.0) return 0f;
+			return Math.Clamp(ColourAt(charge).W, 0f, 1f);
+		}
 	}
 
 	internal sealed class Layer(int index, double patchPercent, double localRecoveryDelaySeconds, ShieldHardening hardening)
 	{
+		internal object Sync { get; } = new();
 		internal int Index { get; } = index;
 		internal ShieldReserve Reserve { get; } = new(LayerCapacityJoules, LayerPointJoules, patchPercent, localRecoveryDelaySeconds, hardening);
 		internal ShieldHitField Hits { get; } = new();
@@ -184,4 +281,7 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 		internal ShieldLoad LastLoad { get; set; }
 		internal double LastCoverage { get; set; }
 	}
+
+	internal readonly record struct PressureReadout(
+		double Density, double Speed, double Area, double Dt, double RequestedJoules, double AbsorbedJoules);
 }

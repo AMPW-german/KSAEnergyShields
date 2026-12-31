@@ -52,10 +52,18 @@ hidden. The oval's long axis should rotate with the craft. Spawn bubbles on two 
 verify both remain active; remove one and confirm the other's shield remains. Leave flight and
 verify that a disposed craft's bubble does not reappear.
 
-When KSArmory is disabled or unavailable at runtime, this preview is visual only. In the
-main viewport the shader intersects the camera rays with the world-space shield directly,
-so there is no mesh resolution to tune. It uses no generator part or KSA collider.
-Reentry protection is deferred until a usable KSA heating model exists.
+When KSArmory is disabled or unavailable at runtime, combat interception is unavailable but
+dynamic-pressure shielding remains active. Set **New bubble dynamic pressure absorption**
+before spawning, or edit the percentage on an existing shield. The setting is 0–100% of
+dynamic pressure; blocked airflow spends layer reserve and adds drag opposite the flight
+direction. Atmospheric density and static pressure are left to KSA, so they still vary normally.
+The reduced pressure is also used for KSA's structural dynamic-pressure limit.
+The shield preview remains visual and uses no generator part or KSA collider. Thermal reentry
+protection is deferred until a usable KSA heating model exists.
+
+For each physics step, the shield spends 1% of the absorbed share of
+`q × projected area × speed × dt`, while applying `q × projected area` drag scaled by the full
+absorbed share. A depleted reserve passes the unabsorbed dynamic pressure through to the craft.
 
 ## Shield color curves
 
@@ -203,7 +211,12 @@ patch map.
 immediate local recovery. Each hit that absorbs energy restarts the delay only in the
 affected area. After the delay, local depletion halves every 8 simulated seconds.
 Separately, the total reserve recharges at 0.5 MJ per simulated second after 2 seconds
-without absorption. These are test values.
+without absorption. Capacity and recharge are test values; pressure shielding spends
+`q × projected area × speed × dt × absorption fraction × 0.01`. The 0.01 factor is a
+game-balance discount on shield energy only; the pressure reduction and resulting drag
+remain at the selected percentage. At 200 m/s, 1.2 kg/m³ and 80 m², full absorption costs
+76.8 kJ per 20 ms step instead of the physical-work estimate of 7.68 MJ; at 1% absorption,
+that is 768 J per step, so a 10 MJ reserve lasts about 4.3 minutes under those conditions.
 Generator parts are not implemented yet.
 
 ## CI

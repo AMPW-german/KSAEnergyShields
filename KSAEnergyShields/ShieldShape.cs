@@ -47,6 +47,16 @@ internal sealed class ShieldShape
 	internal double3 SurfacePoint(double3 parameter, double radius) => Stretch(parameter * radius);
 	internal double3 Unstretch(double3 point) => new(point.X / StretchX, point.Y / StretchY, point.Z / StretchZ);
 
+	internal double ProjectedArea(double3 unitDirection, double radius)
+	{
+		if (!double.IsFinite(radius) || !(radius > 0.0)
+		    || !double.IsFinite(unitDirection.X + unitDirection.Y + unitDirection.Z))
+			return 0.0;
+		double3 local = Unstretch(unitDirection);
+		return Math.PI * radius * radius * StretchX * StretchY * StretchZ
+		       * Math.Sqrt(double3.Dot(local, local));
+	}
+
 	internal bool TryEntry(double3 fromCentre, double3 unitDirection, double radius, double reach,
 	                       out double distance, out double3 normal)
 	{

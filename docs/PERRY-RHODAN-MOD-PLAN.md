@@ -214,8 +214,10 @@ and have not yet been verified in flight.
    Add the Impulsstrahler and Thermostrahler through the existing pack and beam paths where
    suitable. Verify that different shield profiles can share a stack and that protection does
    not depend on which craft is controlled or whether the HUD is visible.
-3. **Blast and future reentry verification.** Verify a moving shield against the incoming
-   front at arrival and report what is unsupported at high time warp. Reentry protection is
+3. **Blast and atmospheric verification.** Verify a moving shield against the incoming
+   front at arrival and report what is unsupported at high time warp. Dynamic-pressure
+   absorption reduces aerodynamic loads and KSA's structural pressure peak while leaving
+   static pressure to KSA. In-game verification is pending; thermal reentry protection is
    deferred until KSA provides a usable heating model.
 4. **Special weapons and terrain feasibility.** Add the Transform nozzle flash and verify that
    the explosion occurs at the target on a clear shot and just outside the first active layer

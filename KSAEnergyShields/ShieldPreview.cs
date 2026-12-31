@@ -1,3 +1,4 @@
+using System.Threading;
 using Brutal.Numerics;
 using KSA;
 
@@ -15,7 +16,9 @@ public static class ShieldPreview
 {
 	private static readonly Dictionary<string, Func<Vehicle, IShieldHitAnimation>> Animations = new(StringComparer.Ordinal);
 	private static readonly List<BubblePreview> Bubbles = [];
+	private static BubblePreview[] _pressureBubbles = [];
 	internal static IReadOnlyList<BubblePreview> ActiveBubbles => Bubbles;
+	internal static BubblePreview[] PressureBubbles => Volatile.Read(ref _pressureBubbles);
 	internal static IEnumerable<string> AnimationIds => Animations.Keys;
 
 	internal static BubblePreview? ForCraft(Vehicle craft)
@@ -29,14 +32,34 @@ public static class ShieldPreview
 	{
 		if (bubble.Craft.IsDisposed || ForCraft(bubble.Craft) is not null) return false;
 		Bubbles.Add(bubble);
+		PublishPressureBubbles();
 		return true;
 	}
 
-	internal static void Remove(BubblePreview bubble) => Bubbles.Remove(bubble);
+	internal static void Remove(BubblePreview bubble)
+	{
+		if (Bubbles.Remove(bubble)) PublishPressureBubbles();
+	}
 
-	internal static void PruneDisposed() => Bubbles.RemoveAll(static bubble => bubble.Craft.IsDisposed);
+	internal static void PruneDisposed()
+	{
+		if (Bubbles.RemoveAll(static bubble => bubble.Craft.IsDisposed) > 0)
+			PublishPressureBubbles();
+	}
 
-	internal static void Clear() => Bubbles.Clear();
+	internal static void Clear()
+	{
+		Bubbles.Clear();
+		PublishPressureBubbles();
+	}
+
+	internal static BubblePreview? ForParts(PartTree parts)
+	{
+		foreach (BubblePreview bubble in PressureBubbles)
+			if (!bubble.Craft.IsDisposed && ReferenceEquals(bubble.Craft.Parts, parts))
+				return bubble;
+		return null;
+	}
 
 	public static IDisposable RegisterHitAnimation(string id, Func<Vehicle, IShieldHitAnimation> factory)
 	{
@@ -216,6 +239,8 @@ public static class ShieldPreview
 		=> Bubbles.Contains(contact.Bubble) && !contact.Bubble.Craft.IsDisposed
 		   && contact.Layer.Index < contact.Bubble.Layers.Count
 		   && ReferenceEquals(contact.Bubble.Layers[contact.Layer.Index], contact.Layer);
+
+	private static void PublishPressureBubbles() => Volatile.Write(ref _pressureBubbles, Bubbles.ToArray());
 
 	private readonly record struct LayerContact(BubblePreview Bubble, BubblePreview.Layer Layer);
 }
