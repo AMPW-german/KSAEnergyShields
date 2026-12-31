@@ -75,7 +75,7 @@ internal static class ShieldSurfacePass
 	{
 		_harmony?.UnpatchAll(HarmonyId);
 		_harmony = null;
-		ReleasePipeline();
+		// StarMap unload can run after device teardown starts; leave remaining handles to vkDestroyDevice.
 		_failed = false;
 		_flareFailed = false;
 	}
