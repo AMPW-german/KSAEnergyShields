@@ -1,6 +1,6 @@
 # KSAEnergyShields
 
-A Kitten Space Agency mod.
+Part-backed energy shields and a separate developer preview for Kitten Space Agency.
 
 A [Kitten Space Agency](https://kittenspaceagency.com) (KSA) code mod built on
 [KSAModTools](https://github.com/AMPW-german/KSAModTools) and
@@ -36,7 +36,69 @@ stage the complete package in a different directory without replacing the defaul
 The release workflow uses the latest KSArmory release, so publish a KSArmory build
 with `IAreaCombatDefense` before releasing this adapter.
 
-## Bubble smoke test
+## Powered shield generators
+
+Find **Compact Radial Shield Generator** (800 W, 39 kg) and **Frigate Shield Ring**
+(6 kW, 785 kg; 2 m profile, 0.50 m stack length) under **Shield Generators**.
+Debug builds also include a two-slot ring. Install a battery and a source of
+electricity, then enable the generator in its part info. New generators default off.
+Resume simulation after enabling it; each slot reports the last settled power status and
+draw in the generator panel. A brownout means the connected batteries did not pay the
+full upkeep. An insufficient-capacity warning means the requested geometry exceeds
+the enabled generators' power caps even with charged batteries.
+
+- Each slot owns an independent layer or contributes to a group. Create a group
+  from an existing layer or join it from another part. A group is one bubble and
+  pays one upkeep bill. All slots on the same part share its electrical cap.
+- New independent layers fit outside the current stack. Edit size, X/Y/Z stretch,
+  and position together; the panel previews semiaxes, area, upkeep and each
+  contributor's share. An outer layer must clear the inner layer by at least
+  0.10 m on every axis. Leaving a group opens a draft for just that slot.
+- Upkeep is 2 W per square metre of actual shell area unless the part definition
+  overrides it. The field stays offline if it cannot pay maintenance in full.
+  Extra draw buys actual absorption, at 1,000 shield joules per electric joule by
+  default. An online field can still pass through unpaid load. No charge is stored
+  in a generator or patch.
+- Part shields debit aerodynamic pressure loads during unconstrained KSA
+  integration. Atmospheric drag and structural pressure use the paid reduction;
+  pressure that remains reaches the craft. Constrained aerodynamic pressure and
+  thermal reentry are unsupported.
+- Radiation and optional KSArmory interception reserve electricity against measured
+  battery charge and unused generator headroom from the last settled resource
+  interval. The reservation is debited at the next positive solver commit. No
+  predicted generation is credited. If other consumers empty the circuit first,
+  the panel reports the unpaid amount and deferred protection is suspended for the
+  new interval. Protection already returned cannot be undone.
+- Enabled intent, slot assignments, shape and profile overrides are saved; power
+  budgets and visual stress are not. A shared layer's profile travels with its
+  members. Docking can leave overlapping layers that must be resized or reordered;
+  undocked craft draw only from their own electrical networks.
+
+Part definitions use a `ShieldGenerator` component with a required case-sensitive
+`HitAnimationId` and positive `<MaxPower W="..." />`. `KSAEnergyShields.Default`
+selects the built-in effect. Unknown animation IDs fall back with a warning.
+The XML Main curve samples remaining interval headroom against gross accessible
+cap; Hit samples paid electrical load utilization, not battery charge. Both accept
+strictly ascending `Point` elements with `X`, `R`, `G`, `B`, and `A` in `[0,1]`,
+including configurable alpha at the 0 endpoint. See the
+[generator plan](.agents/plans/shield-generator-parts.md) for the full format.
+
+### Powered part smoke test
+
+Check both attachment types in the editor, then launch with no optional adapter.
+Save and reload while enabled and grouped. With generation off, compare the battery
+delta against the part-info draw over a known simulated interval. Pause, then
+resume or warp, and check that the empty battery drops the shell until power is
+restored. Test two independent layers, then group them and verify only one upkeep
+bill; undock a member and check that the two craft no longer share a circuit. In
+unconstrained flight, enable pressure absorption and compare paid work and residual
+loads against the disabled case. Where the Radiation rule is enabled, compare
+crew/avionics dose and the deferred draw for the same exposure with the parts
+enabled and disabled. Check radiation in the standalone profile and interception
+in a profile with the optional adapter. Render a powered stack of more than eight layers;
+unlike the developer preview, powered layers have no fixed gameplay cap.
+
+## Developer bubble smoke test
 
 Build with `dotnet build -c Release -p:CopyToLocalMods=false -p:KSArmoryDll=/path/to/KSArmory.dll`
 to stage the mod under `Release/KSAEnergyShields/` without replacing the installed copy. Enable the mod in a KSA
@@ -65,7 +127,7 @@ For each physics step, the shield spends 1% of the absorbed share of
 `q × projected area × speed × dt`, while applying `q × projected area` drag scaled by the full
 absorbed share. A depleted reserve passes the unabsorbed dynamic pressure through to the craft.
 
-## Radiation shielding
+## Preview radiation shielding
 
 When KSA's Radiation simulation rule is enabled, bubbles automatically block all modeled
 radiation dose to their own craft's crew and avionics while they can pay for it. This includes
@@ -91,7 +153,7 @@ nonzero, the bubble should report 0% passed, and crew and avionics dose should s
 Pause and confirm charge stops changing. Resume, then remove the bubble or exhaust its stack
 and verify dose can accumulate again. Repeat without KSArmory enabled.
 
-## Shield color curves
+## Preview color curves
 
 The **Main color curve** and **Hit color curve** map remaining charge to RGBA. Add or remove
 interior points to change the number of linear segments. Each point has a color editor;
@@ -133,11 +195,12 @@ instance; unregistering prevents new instances but does not change a spawned bub
 positions in metres, outward normal in the render frame, merged absorbed joules, layer
 radius, real-time age and the Main curve's full-charge tint. `LifetimeSeconds` sets how long an
 unrefreshed hit remains available (up to 60 seconds). Use the supplied canvas during
-`Draw` to submit zero or more translucent world-space markers; do not retain it. A future part
-template can select or supply an effect without subclassing `BubblePreview`; part-backed
-shields are not implemented yet.
+`Draw` to submit zero or more translucent world-space markers; do not retain it.
+Powered part templates select the same registered IDs via `HitAnimationId`. In that
+path the hit age is simulated time and the capacity field is a visual work reference,
+not a stored reserve.
 
-## KSArmory interception
+## Preview KSArmory interception
 
 Supply a KSArmory DLL that includes both defense APIs to build the complete test package:
 
@@ -244,7 +307,7 @@ game-balance discount on shield energy only; the pressure reduction and resultin
 remain at the selected percentage. At 200 m/s, 1.2 kg/m³ and 80 m², full absorption costs
 76.8 kJ per 20 ms step instead of the physical-work estimate of 7.68 MJ; at 1% absorption,
 that is 768 J per step, so a 10 MJ reserve lasts about 4.3 minutes under those conditions.
-Generator parts are not implemented yet.
+The developer preview cannot spawn on a vessel with powered generator parts.
 
 ## CI
 

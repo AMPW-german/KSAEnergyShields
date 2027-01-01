@@ -5,7 +5,7 @@
 Ship **Energy Shields** as a standalone KSA mod with a conventional generator and a reusable
 shield runtime. The **Perry Rhodan mod** supplies HÜ and Paratron generators as content for that
 runtime, plus its own weapons. HÜ and Paratron fields differ in capacity and presentation, not
-in how they absorb loads, recharge, overload, or interact with weapons. Other packs can use
+in how they absorb loads, pay upkeep, overload, or interact with supported inputs. Other packs can use
 the same runtime for shields unrelated to Perry Rhodan, including reentry protection.
 
 Add only a small, setting-neutral interoperability layer to **KSArmory**: a way to consult
@@ -18,7 +18,7 @@ Shields should know what an HÜ shield is, and neither should depend on the othe
 | Owner | Responsibilities | Does not own |
 | --- | --- | --- |
 | KSA | Load parts and assets; provide craft pose and lifecycle; simulate stock flight and heating; render the world. | Third-party shield policies or weapon profiles. |
-| Energy Shields | Ship conventional generator parts and a data-driven profile format. Own field geometry, layers, power, charge, overload, recovery, controls and feedback. Integrate combat and reentry loads through separate adapters. | Perry Rhodan lore, weapon logic, or hull damage. |
+| Energy Shields | Ship conventional generator parts and a data-driven profile format. Own field geometry, layers, electrical accounting, overload, patch stress, controls and feedback. Integrate paid loads only where the resource phase is verified. | Perry Rhodan lore, weapon logic, or hull damage. |
 | KSArmory | Discover weapon definitions; provide existing aiming, mounts and firing behavior where it fits; resolve combat impacts and part damage. Publish the defense and external-impact interfaces. | Shield state, reentry protection, or setting-specific content. |
 | Perry Rhodan mod | Ship HÜ and Paratron profiles, generator assets and effects. Own the fictional weapons' firing rules and presentation; use KSArmory for shared combat handling. | A second shield runtime, per-variant shield rules, or a second hull-damage system. |
 
@@ -31,11 +31,11 @@ missing combat dependency does not disable compatible shield content, or vice ve
 
 | Installation | Expected behavior |
 | --- | --- |
-| KSA without StarMap | Parts can appear as KSA content when enabled, but have no shield or weapon behavior. |
-| Energy Shields without KSArmory | Conventional fields work and can handle reentry once that adapter ships. Clearly show that combat interception is unavailable. |
+| KSA without StarMap | The custom generator template and save elements are not registered. |
+| Energy Shields without KSArmory | Conventional generators render and handle paid pressure loads and deferred radiation shielding in supported phases. |
 | KSArmory without Energy Shields | Existing weapons and damage behave as before. Perry Rhodan weapons can still work if their KSArmory requirements are met. |
-| Energy Shields and KSArmory, without Perry Rhodan | Conventional generators intercept supported KSArmory hits. |
-| All three mods | Conventional, HÜ and Paratron generators share the same rules and can be mixed in layers. Perry Rhodan and KSArmory weapons use the same combat pipeline. |
+| Energy Shields and KSArmory, without Perry Rhodan | The preview intercepts supported contacts through its test reserve. Powered parts intercept through a bounded reservation on the vessel's electrical network. |
+| All three mods (target) | Conventional, HÜ and Paratron generators share the same rules and can be mixed in layers. Perry Rhodan and KSArmory weapons use the same combat pipeline. |
 
 ## Shared shield behavior
 
@@ -45,32 +45,18 @@ missing combat dependency does not disable compatible shield content, or vice ve
 | HÜ shield (Hochüberladungsschirm) | Perry Rhodan | A five-dimensional overload field in the lore, with its own capacity and greenish presentation. |
 | Paratron shield | Perry Rhodan | A five-dimensional field in the lore, with its own capacity and a blue field that shows localized structural rifts on impact. The rifts are visual feedback, not terrain damage or secondary attacks. |
 
-**Layering is a core feature.** Players can assign active generators to nested, craft-wide
-layers. Each layer has its own charge, capacity and visible state. An incoming load meets the
-outermost crossed layer first; only the unabsorbed remainder reaches the next layer or the hull.
-A hit originating between layers does not drain an outer layer it never crosses. The ordering
-must be predictable and independent of part discovery order, and the UI should show which layers
-are online, depleted or recovering. Merely installing another generator does not activate
-another layer. Disabled, destroyed or detached generators cannot leave protection behind, and
-craft separation cannot duplicate charge.
+**Powered layers.** Each slot claims one nested layer; a group shares one geometry, upkeep
+bill and profile. Upkeep is paid outside-in from the KSA battery updater before any load.
+Each generator has one cap ledger per authoritative substep shared across its slots. Only
+actual electrical debits buy aerodynamic absorption. Out-of-phase loads use bounded
+reservations instead. Patches carry normalized visual stress and timed hardening, not
+charge. Load outside the payable amount passes inward. Instantaneous contacts share
+the lesser of the authoritative substep and 20 ms per generator, not per contact.
 
-**Each layer has two absorption limits.** Total capacity is the shared reserve for the entire
-layer. Point capacity is the local reserve available around a contact, within a configurable
-patch covering a percentage of that layer's total surface area. For example, a 2% patch on a
-500 m² layer covers 10 m² of surface, not 2% of its radius or projected area. The same percentage
-means the same fraction of coverage on an oval or a hull-following field.
-
-Localized impacts are limited by both remaining reserves. Debit both by the absorbed energy
-after applying the zone's timed hardening multiplier;
-the remainder can reach deeper layers even when the outer layer still has plenty of total
-charge. Repeated hits in the same region share local depletion until it recovers. Nearby
-overlapping patches must also share depletion; a tiny shift in aim must not get a fresh
-reserve. Measure neighborhoods along the surface so two sides of a narrow contour do not
-share capacity merely because they are close in space. Keep the representation private to
-Energy Shields. A blast is sampled across the exposed surface rather than assigned to one
-point. A footprint wider than the patch spends only the layer reserve. A layer fully enclosing
-another craft protects both its owner and that craft without charging twice. Partial enclosure
-and directional cover behind a shield are not implemented.
+**Developer preview.** The preview has finite layer and patch reserves, recharge and local
+recovery and is unavailable on craft with generator parts. Its area-contact handling can
+cover a fully enclosed craft without paying a second time. Neither reserve capacity nor
+preview area interception is a capability of powered parts.
 
 **Reentry is a separate input to the same runtime.** A KSA-facing thermal adapter should reduce
 the supported aerodynamic heat load before it reaches covered parts, using the same layered
@@ -78,8 +64,38 @@ capacity rules. It does not route through KSArmory, change drag, or cool an alre
 Account for a heating interval once, not once at full strength for each covered part, and leave
 unabsorbed heat to KSA. Verify which KSA heating path can be intercepted before promising
 reentry protection; if no reliable integration exists, report it as unavailable rather than
-presenting a visual effect as protection. Start with a shield-local power budget unless a
-suitable shared KSA or mod resource interface is verified.
+presenting a visual effect as protection. A production adapter must debit through the same
+vessel battery updater before returning an absorption result.
+
+### KSA resource boundary
+
+`VehicleUpdateState.UpdateModules` runs stock generation and consumption on new battery states.
+The generator postfix pays upkeep on those same writable states. Full physics runs module
+jobs before dispatching `RunUnconstrainedVehicleStep`; that job scopes the vessel updater
+and authoritative substep for Verlet/RK8. Aerodynamic pressure is settled once at integrator
+entry, before derivative callbacks, and the structural peak keeps any earlier unprotected
+substep and ocean pressure. Neither readers nor the ledger retain a battery span. Analytic
+motion and constrained jobs can pay upkeep but do not claim pressure protection.
+
+`Vehicle.UpdatePerFrameData` samples crew/avionics dose after solver application, and
+the optional adapter resolves contacts outside integration. These callers synchronously
+reserve against measured battery charge immediately before the just-finished
+`PartTree.UpdateFromTaskResults` commit. The measured charge is copied, never mutated by
+those callers. Generators attached to the same battery compete for the same copied balance.
+Radiation and continuous beams use residual headroom from the last authoritative
+resource substep, not unused capacity from past substeps; radiation covers only that
+part of a longer dose sample. Instantaneous contacts use the same ledger and its
+shared impulse limit. Area-effect tokens identify the same shell across samples so the
+adapter can deduplicate loads for enclosed craft.
+
+Settling runs before `UpdateBulkStates` on the next positive solver commit, after
+the KSA solver has finished stock draws and synchronous shield loads. An unpaid
+reservation is reported as a brownout and prevents new reservations for that interval;
+there is no retry, and already applied protection cannot be retroactively withdrawn.
+Unused allowance expires, a paused frame does not open a fresh account, and a change
+of vessel topology or circuit version invalidates reservations rather than billing a
+different vessel. This trace is from the installed KSA assemblies; runtime flight
+acceptance and large-stack profiling remain separate checks.
 
 ## Shield geometry and colliders
 
@@ -92,15 +108,15 @@ use an accelerated surface query for a contour
 shield: a closed envelope close to the outer hull, with enough clearance to avoid coincident
 hull and shield hits. These are two implementations of the same query, not two new combat
 target types. Energy Shields owns the geometry and can rebuild a contour when the craft
-configuration changes without resetting or duplicating its charge.
+configuration changes without charging for geometric queries.
 
 | Approach | What it buys or costs |
 | --- | --- |
 | Normal KSA colliders with a shield-only filter | Potential reuse of collision queries, but only if the supported build exposes suitable filtering. KSArmory currently casts against parts explicitly in multiple paths, so adding a collider would not automatically cover bullets, beams or blast. It also risks interference with stock collision or picking and ties shielding to KSA internals. Do not use this as the default. |
 | Shield-only geometry queried by the combat adapter | Provides collider-style intersections without a KSA physics body, part-health entry, or physical response. The tradeoff is that each supported attack path must explicitly call the defense interface and respect its result. The same shield geometry and capacity state are available to the separate reentry adapter. |
 
-A custom shield update method is a good fit inside Energy Shields: it applies committed loads,
-recharges reserves and updates field state. A geometric query must not spend capacity.
+A shield update method applies committed loads and updates field state. Only the developer
+preview recharges reserves. A geometric query must not spend capacity.
 Targeting previews, repeated casts and effect rendering should be able to ask for contact
 without changing the shield. Commit each resolved load once; never register shield capacity as
 part health in KSArmory.

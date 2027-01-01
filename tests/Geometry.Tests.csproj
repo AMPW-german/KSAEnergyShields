@@ -17,6 +17,10 @@
 		<Compile Include="..\KSAEnergyShields\ShieldRadiation.cs" Link="ShieldRadiation.cs" />
 		<Compile Include="..\KSAEnergyShields\ShieldReserve.cs" Link="ShieldReserve.cs" />
 		<Compile Include="..\KSAEnergyShields\ShieldHitField.cs" Link="ShieldHitField.cs" />
+		<Compile Include="..\KSAEnergyShields\ShieldPowerInterval.cs" Link="ShieldPowerInterval.cs" />
+		<Compile Include="..\KSAEnergyShields\ShieldDeferredSupply.cs" Link="ShieldDeferredSupply.cs" />
+		<Compile Include="..\KSAEnergyShields\ShieldGeneratorProfile.cs" Link="ShieldGeneratorProfile.cs" />
+		<Compile Include="..\KSAEnergyShields\ShieldHull.cs" Link="ShieldHull.cs" />
 		<Reference Include="Brutal.Numerics" HintPath="$(KSADir)/Brutal.Numerics.dll" />
 		<Reference Include="Brutal.Core" HintPath="$(KSADir)/Brutal.Core.dll" />
 		<Using Include="System" />

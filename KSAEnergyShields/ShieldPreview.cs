@@ -12,7 +12,7 @@ public readonly record struct PreviewAreaContact(Vehicle Owner, double EntryDist
                                                 double PathEntryDistance, double3 OutwardNormalEcl,
                                                 double ProjectedArea, object Token);
 
-public static class ShieldPreview
+public static partial class ShieldPreview
 {
 	private static readonly Dictionary<string, Func<Vehicle, IShieldHitAnimation>> Animations = new(StringComparer.Ordinal);
 	private static readonly List<BubblePreview> Bubbles = [];
@@ -23,6 +23,7 @@ public static class ShieldPreview
 
 	internal static BubblePreview? ForCraft(Vehicle craft)
 	{
+		if (PoweredShields.HasGenerators(craft.Parts)) return null;
 		foreach (BubblePreview bubble in Bubbles)
 			if (ReferenceEquals(bubble.Craft, craft)) return bubble;
 		return null;
@@ -30,7 +31,7 @@ public static class ShieldPreview
 
 	internal static bool Add(BubblePreview bubble)
 	{
-		if (bubble.Craft.IsDisposed || ForCraft(bubble.Craft) is not null) return false;
+		if (bubble.Craft.IsDisposed || PoweredShields.HasGenerators(bubble.Craft.Parts) || ForCraft(bubble.Craft) is not null) return false;
 		Bubbles.Add(bubble);
 		PublishPressureBubbles();
 		return true;
@@ -43,7 +44,7 @@ public static class ShieldPreview
 
 	internal static void PruneDisposed()
 	{
-		if (Bubbles.RemoveAll(static bubble => bubble.Craft.IsDisposed) > 0)
+		if (Bubbles.RemoveAll(static bubble => bubble.Craft.IsDisposed || PoweredShields.HasGenerators(bubble.Craft.Parts)) > 0)
 			PublishPressureBubbles();
 	}
 
@@ -55,6 +56,7 @@ public static class ShieldPreview
 
 	internal static BubblePreview? ForParts(PartTree parts)
 	{
+		if (PoweredShields.HasGenerators(parts)) return null;
 		foreach (BubblePreview bubble in PressureBubbles)
 			if (!bubble.Craft.IsDisposed && ReferenceEquals(bubble.Craft.Parts, parts))
 				return bubble;
@@ -65,9 +67,14 @@ public static class ShieldPreview
 	{
 		ArgumentException.ThrowIfNullOrWhiteSpace(id);
 		ArgumentNullException.ThrowIfNull(factory);
+		if (id == ShieldGeneratorProfile.DefaultAnimation) throw new ArgumentException("Reserved animation ID.", nameof(id));
 		Animations.Add(id, factory);
 		return new AnimationRegistration(id);
 	}
+
+	internal static bool HasHitAnimation(string id) => id == ShieldGeneratorProfile.DefaultAnimation || Animations.ContainsKey(id);
+	internal static IShieldHitAnimation? CreateHitAnimation(Vehicle craft, string id)
+		=> Animations.TryGetValue(id, out var factory) ? factory(craft) : null;
 
 	internal static BubblePreview CreateBubble(Vehicle craft, double3 stretch, string? animationId,
 	                                          ShieldColorCurve mainCurve, ShieldColorCurve hitCurve)
@@ -102,10 +109,12 @@ public static class ShieldPreview
 	public static IEnumerable<PreviewContact> FindEntries(Vehicle? source, double3 originEcl,
 	                                                      double3 unitDirectionEcl, double reachMetres)
 	{
+		foreach (PreviewContact contact in PoweredEntries(source, originEcl, unitDirectionEcl, reachMetres))
+			yield return contact;
 		foreach (BubblePreview preview in Bubbles)
 		{
 			Vehicle craft = preview.Craft;
-			if (craft.IsDisposed || ReferenceEquals(source, craft)) continue;
+			if (craft.IsDisposed || PoweredShields.HasGenerators(craft.Parts) || ReferenceEquals(source, craft)) continue;
 
 			doubleQuat asmbToEcl = craft.Asmb2Ego;
 			doubleQuat eclToAsmb = asmbToEcl.Inverse();
@@ -126,10 +135,12 @@ public static class ShieldPreview
 		Vehicle? source, Vehicle? target, double3 startEcl, double3 stepEcl, double startOffsetSeconds,
 		double durationSeconds)
 	{
+		foreach (PreviewSweepContact contact in PoweredSweepEntries(source, target, startEcl, stepEcl, startOffsetSeconds, durationSeconds))
+			yield return contact;
 		foreach (BubblePreview preview in Bubbles)
 		{
 			Vehicle craft = preview.Craft;
-			if (craft.IsDisposed || ReferenceEquals(source, craft)
+			if (craft.IsDisposed || PoweredShields.HasGenerators(craft.Parts) || ReferenceEquals(source, craft)
 			    || (target is not null && !ReferenceEquals(target, craft))) continue;
 
 			doubleQuat asmbToEcl = craft.Asmb2Ego;
@@ -150,6 +161,8 @@ public static class ShieldPreview
 
 	public static double ProjectedArea(object token, double3 alongEcl)
 	{
+		if (token is PoweredShields.Contact powered)
+			return PoweredProjectedArea(powered, alongEcl);
 		if (token is not LayerContact contact || !IsCurrent(contact)) return 0.0;
 		BubblePreview preview = contact.Bubble;
 		BubblePreview.Layer layer = contact.Layer;
@@ -164,6 +177,8 @@ public static class ShieldPreview
 
 	public static IEnumerable<PreviewAreaContact> FindAreaEntries(Vehicle receiver, double3 originEcl, double offsetSeconds)
 	{
+		foreach (PreviewAreaContact contact in PoweredAreaEntries(receiver, originEcl, offsetSeconds))
+			yield return contact;
 		double3 receiverPosition = receiver.GetPositionEcl() + receiver.GetVelocityEcl() * offsetSeconds;
 		double3 path = receiverPosition + receiver.Asmb2Ego * receiver.MassToGeometryAsmb - originEcl;
 		double pathLength = Math.Sqrt(double3.Dot(path, path));
@@ -171,7 +186,7 @@ public static class ShieldPreview
 		foreach (BubblePreview bubble in Bubbles)
 		{
 			Vehicle owner = bubble.Craft;
-			if (owner.IsDisposed) continue;
+			if (owner.IsDisposed || PoweredShields.HasGenerators(owner.Parts)) continue;
 			doubleQuat eclToAsmb = owner.Asmb2Ego.Inverse();
 			double3 position = owner.GetPositionEcl() + owner.GetVelocityEcl() * offsetSeconds;
 			double3 origin = eclToAsmb * (originEcl - position) - owner.MassToGeometryAsmb;
@@ -221,6 +236,8 @@ public static class ShieldPreview
 	public static double AbsorbArea(object token, Int128 epoch, double incidentJoules, double3 originEcl,
 	                               double3 outwardNormalEcl, double offsetSeconds)
 	{
+		if (token is PoweredShields.Contact powered)
+			return PoweredShields.AbsorbContact(powered, epoch, incidentJoules, outwardNormalEcl, true, originEcl, offsetSeconds);
 		if (token is not LayerContact contact || !IsCurrent(contact)) return 0.0;
 		Vehicle owner = contact.Bubble.Craft;
 		doubleQuat toAsmb = owner.Asmb2Ego.Inverse();
@@ -230,13 +247,19 @@ public static class ShieldPreview
 	}
 
 	public static double Absorb(object token, Int128 epoch, double incidentJoules, double3 outwardNormalEcl)
+		=> Absorb(token, epoch, incidentJoules, outwardNormalEcl, true);
+
+	public static double Absorb(object token, Int128 epoch, double incidentJoules, double3 outwardNormalEcl, bool impulse)
 	{
+		if (token is PoweredShields.Contact powered)
+			return PoweredShields.AbsorbContact(powered, epoch, incidentJoules, outwardNormalEcl, impulse);
 		if (token is not LayerContact contact || !IsCurrent(contact)) return 0.0;
 		return contact.Bubble.Absorb(contact.Layer, epoch, incidentJoules, outwardNormalEcl);
 	}
 
 	private static bool IsCurrent(LayerContact contact)
 		=> Bubbles.Contains(contact.Bubble) && !contact.Bubble.Craft.IsDisposed
+		   && !PoweredShields.HasGenerators(contact.Bubble.Craft.Parts)
 		   && contact.Layer.Index < contact.Bubble.Layers.Count
 		   && ReferenceEquals(contact.Bubble.Layers[contact.Layer.Index], contact.Layer);
 

@@ -20,7 +20,7 @@ public sealed class BeamAdapter : IBeamDefense, IAreaCombatDefense
 	}
 
 	public double Absorb(in BeamDefenseRay ray, in BeamDefenseContact contact, double incidentJoules)
-		=> ShieldPreview.Absorb(contact.Token, ray.EpochNanoseconds, incidentJoules, contact.OutwardNormalEcl);
+		=> ShieldPreview.Absorb(contact.Token, ray.EpochNanoseconds, incidentJoules, contact.OutwardNormalEcl, impulse: false);
 
 	public void Query(in DefenseSweep sweep, List<DefenseContact> contacts)
 	{

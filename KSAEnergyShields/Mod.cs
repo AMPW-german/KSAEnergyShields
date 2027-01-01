@@ -29,6 +29,9 @@ public class KSAEnergyShields
 	[StarMapImmediateLoad]
 	public void ImmediateLoad(Mod mod) => _modDirectory = mod.DirectoryPath;
 
+	[StarMapBeforeMain]
+	public void BeforeMain() => ShieldGeneratorHooks.Install();
+
 	[StarMapAllModsLoaded]
 	public void AllModsLoaded()
 	{
@@ -40,6 +43,7 @@ public class KSAEnergyShields
 		Console.WriteLine($"[KSAEnergyShields] {_pressureStatus}");
 		Console.WriteLine($"[KSAEnergyShields] {_radiationStatus}");
 		Console.WriteLine($"[KSAEnergyShields] {_beamStatus}");
+		Console.WriteLine("[KSAEnergyShields] Powered radiation and external contacts reserve measured circuit charge and settle at the next positive solver commit.");
 	}
 
 	[StarMapAfterOnFrame]
@@ -102,7 +106,9 @@ public class KSAEnergyShields
 			DrawCurve("Hit color curve", _hitCurve);
 			if (controlled is { IsDisposed: false })
 			{
-				if (ShieldPreview.ForCraft(controlled) is null)
+				if (PoweredShields.HasGenerators(controlled.Parts))
+					ImGui.TextDisabled("Preview disabled on craft with shield generator parts.");
+				else if (ShieldPreview.ForCraft(controlled) is null)
 				{
 					if (ImGui.Button($"Spawn bubble on {controlled.Id}"))
 					{
@@ -234,5 +240,7 @@ public class KSAEnergyShields
 		ShieldPressurePass.Remove();
 		ShieldRadiationPass.Remove();
 		ShieldSurfacePass.Remove();
+		ShieldGeneratorHooks.Remove();
+		PoweredShieldRendering.Clear();
 	}
 }

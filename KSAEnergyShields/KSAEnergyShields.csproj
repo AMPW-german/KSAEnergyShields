@@ -9,7 +9,7 @@
 		<Company>AMPW</Company>
 		<Authors>AMPW</Authors>
 		<Description>A Kitten Space Agency energy shield mod.</Description>
-		<Copyright>MIT</Copyright>
+		<Copyright>GPL-3.0</Copyright>
 		<OutputPath>bin\$(Configuration)\WithKSArmory\</OutputPath>
 	</PropertyGroup>
 
@@ -19,6 +19,11 @@
 		<PackageReference Update="Lib.Harmony" IncludeAssets="compile" PrivateAssets="all" />
 		<None Update="ShieldShaders.xml" CopyToOutputDirectory="PreserveNewest" ModManifestArray="assets" />
 		<None Update="ShieldSurface.comp" CopyToOutputDirectory="PreserveNewest" />
+		<None Update="Content\ShieldGeneratorAssets.xml" CopyToOutputDirectory="PreserveNewest" ModManifestArray="assets" />
+		<None Update="Content\ShieldGeneratorGameData.xml" CopyToOutputDirectory="PreserveNewest" ModManifestArray="assets" />
+		<None Update="Content\ShieldGeneratorTestParts.xml" Condition="'$(Configuration)' == 'Debug'" CopyToOutputDirectory="PreserveNewest" ModManifestArray="assets" />
+		<None Update="Content\Meshes\**\*.glb;Content\Textures\**\*.png;ThirdPartyNotices.md" CopyToOutputDirectory="PreserveNewest" />
+		<None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<Import Project="..\tooling\msbuild\KsaMod.targets" />

@@ -82,8 +82,7 @@ internal static class ShieldSurfacePass
 
 	private static void AfterSunbloom(CommandBuffer __0, IViewport __1, int __2)
 	{
-		if (_failed || !ReferenceEquals(__1, Program.MainViewport)
-		    || ShieldPreview.ActiveBubbles.Count == 0) return;
+		if (_failed || !ReferenceEquals(__1, Program.MainViewport)) return;
 
 		try
 		{
@@ -92,8 +91,9 @@ internal static class ShieldSurfacePass
 			int width = (int)target.Extent.Width, height = (int)target.Extent.Height;
 			if (width <= 0 || height <= 0) return;
 
+			PoweredShieldRendering.Collect(camera, Surfaces);
 			foreach (BubblePreview bubble in ShieldPreview.ActiveBubbles)
-				if (!bubble.Craft.IsDisposed)
+				if (!bubble.Craft.IsDisposed && !PoweredShields.HasGenerators(bubble.Craft.Parts))
 					bubble.CollectSurfaces(camera, Surfaces);
 			if (Surfaces.Items.Count == 0) return;
 			(IRenderImage plumeDepth0, IRenderImage plumeDepth1, IRenderImage plumeDepth2) = ExhaustDepths(depth);
@@ -190,7 +190,7 @@ internal static class ShieldSurfacePass
 			foreach (BubblePreview bubble in ShieldPreview.ActiveBubbles)
 			{
 				Vehicle craft = bubble.Craft;
-				if (craft.IsDisposed) continue;
+				if (craft.IsDisposed || PoweredShields.HasGenerators(craft.Parts)) continue;
 				doubleQuat eclToAsmb = craft.Asmb2Ego.Inverse();
 				double3 fromCentre = eclToAsmb * (originEcl - craft.GetPositionEcl())
 				                     - craft.MassToGeometryAsmb;

@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Assets>
+	<!-- Based on AccelerationAbsorbers (AMPW), GPL-3.0; see ThirdPartyNotices.md. -->
+	<MeshAtlas Id="KSAShields_RingAtlas" Path="Content/Meshes/ShieldRing.glb" />
+	<MeshAtlas Id="KSAShields_RadialAtlas" Path="Content/Meshes/ShieldRadial.glb" />
+	<Texture Id="KSAShields_Tex_DiffHull" Path="Content/Textures/aa_diff_hull.png" Category="Vessel" />
+	<Texture Id="KSAShields_Tex_DiffDark" Path="Content/Textures/aa_diff_dark.png" Category="Vessel" />
+	<Texture Id="KSAShields_Tex_DiffAccent_Cyan" Path="Content/Textures/aa_diff_accent_cyan.png" Category="Vessel" />
+	<Texture Id="KSAShields_Tex_PbrHull" Path="Content/Textures/aa_pbr_hull.png" Category="Vessel" />
+	<Texture Id="KSAShields_Tex_PbrDark" Path="Content/Textures/aa_pbr_dark.png" Category="Vessel" />
+	<Texture Id="KSAShields_Tex_PbrAccent" Path="Content/Textures/aa_pbr_accent.png" Category="Vessel" />
+	<Texture Id="KSAShields_Tex_Normal" Path="Content/Textures/aa_normal.png" Category="Vessel" />
+	<Texture Id="KSAShields_Tex_EmissiveGlow" Path="Content/Textures/aa_emissive_glow.png" Category="Vessel" />
+	<PbrMaterial Id="KSAShields_Mat_Hull">
+		<Diffuse Ref="KSAShields_Tex_DiffHull" />
+		<Normal Ref="KSAShields_Tex_Normal" />
+		<AoRoughMetal Ref="KSAShields_Tex_PbrHull" />
+	</PbrMaterial>
+	<PbrMaterial Id="KSAShields_Mat_Dark">
+		<Diffuse Ref="KSAShields_Tex_DiffDark" />
+		<Normal Ref="KSAShields_Tex_Normal" />
+		<AoRoughMetal Ref="KSAShields_Tex_PbrDark" />
+	</PbrMaterial>
+	<PbrMaterial Id="KSAShields_Mat_Accent_Cyan">
+		<Diffuse Ref="KSAShields_Tex_DiffAccent_Cyan" />
+		<Normal Ref="KSAShields_Tex_Normal" />
+		<AoRoughMetal Ref="KSAShields_Tex_PbrAccent" />
+	</PbrMaterial>
+	<PbrMaterial Id="KSAShields_Mat_Glow_Cyan">
+		<Diffuse Ref="KSAShields_Tex_DiffAccent_Cyan" />
+		<Normal Ref="KSAShields_Tex_Normal" />
+		<AoRoughMetal Ref="KSAShields_Tex_PbrAccent" />
+		<Emissive Ref="KSAShields_Tex_EmissiveGlow" />
+	</PbrMaterial>
+	<SubPart Id="KSAShields_Subpart_Hull">
+		<Components>
+			<PartModel Key="AA_Subpart_Hull_Model">
+				<Mesh Ref="KSAShields_Hull" />
+				<Material Ref="KSAShields_Mat_Hull" />
+			</PartModel>
+			<MeshView>
+				<Mesh Ref="KSAShields_Hull" />
+			</MeshView>
+		</Components>
+	</SubPart>
+	<SubPart Id="KSAShields_Subpart_Dark">
+		<Components>
+			<PartModel Key="AA_Subpart_Dark_Model">
+				<Mesh Ref="KSAShields_Dark" />
+				<Material Ref="KSAShields_Mat_Dark" />
+			</PartModel>
+			<MeshView>
+				<Mesh Ref="KSAShields_Dark" />
+			</MeshView>
+		</Components>
+	</SubPart>
+	<SubPart Id="KSAShields_Subpart_Accent_Cyan">
+		<Components>
+			<PartModel Key="AA_Subpart_Accent_Cyan_Model">
+				<Mesh Ref="KSAShields_Accent" />
+				<Material Ref="KSAShields_Mat_Accent_Cyan" />
+			</PartModel>
+			<MeshView>
+				<Mesh Ref="KSAShields_Accent" />
+			</MeshView>
+		</Components>
+	</SubPart>
+	<SubPart Id="KSAShields_Subpart_Glow_Cyan">
+		<Components>
+			<PartModel Key="AA_Subpart_Glow_Cyan_Model">
+				<Mesh Ref="KSAShields_Glow" />
+				<Material Ref="KSAShields_Mat_Glow_Cyan" />
+			</PartModel>
+			<MeshView>
+				<Mesh Ref="KSAShields_Glow" />
+			</MeshView>
+		</Components>
+	</SubPart>
+	<SubPart Id="KSAShields_Subpart_RadialCompact_Hull">
+		<Components>
+			<PartModel Key="AA_Subpart_RadialCompact_Hull_Model">
+				<Mesh Ref="KSAShields_RadialCompact_Hull" />
+				<Material Ref="KSAShields_Mat_Hull" />
+			</PartModel>
+			<MeshView>
+				<Mesh Ref="KSAShields_RadialCompact_Hull" />
+			</MeshView>
+		</Components>
+	</SubPart>
+	<SubPart Id="KSAShields_Subpart_RadialCompact_Dark">
+		<Components>
+			<PartModel Key="AA_Subpart_RadialCompact_Dark_Model">
+				<Mesh Ref="KSAShields_RadialCompact_Dark" />
+				<Material Ref="KSAShields_Mat_Dark" />
+			</PartModel>
+			<MeshView>
+				<Mesh Ref="KSAShields_RadialCompact_Dark" />
+			</MeshView>
+		</Components>
+	</SubPart>
+	<SubPart Id="KSAShields_Subpart_RadialCompact_Accent_Cyan">
+		<Components>
+			<PartModel Key="AA_Subpart_RadialCompact_Accent_Cyan_Model">
+				<Mesh Ref="KSAShields_RadialCompact_Accent" />
+				<Material Ref="KSAShields_Mat_Accent_Cyan" />
+			</PartModel>
+			<MeshView>
+				<Mesh Ref="KSAShields_RadialCompact_Accent" />
+			</MeshView>
+		</Components>
+	</SubPart>
+	<SubPart Id="KSAShields_Subpart_RadialCompact_Glow_Cyan">
+		<Components>
+			<PartModel Key="AA_Subpart_RadialCompact_Glow_Cyan_Model">
+				<Mesh Ref="KSAShields_RadialCompact_Glow" />
+				<Material Ref="KSAShields_Mat_Glow_Cyan" />
+			</PartModel>
+			<MeshView>
+				<Mesh Ref="KSAShields_RadialCompact_Glow" />
+			</MeshView>
+		</Components>
+	</SubPart>
+	<Part Id="KSAShields_FrigateRing">
+		<SubParts>
+			<SubPart Key="AA_Hull_1" Ref="KSAShields_Subpart_Hull">
+				<Transform>
+					<Scale X="0.5" Y="1" Z="1" />
+				</Transform>
+			</SubPart>
+			<SubPart Key="AA_Dark_1" Ref="KSAShields_Subpart_Dark">
+				<Transform>
+					<Scale X="0.5" Y="1" Z="1" />
+				</Transform>
+			</SubPart>
+			<SubPart Key="AA_Accent_1" Ref="KSAShields_Subpart_Accent_Cyan">
+				<Transform>
+					<Scale X="0.5" Y="1" Z="1" />
+				</Transform>
+			</SubPart>
+			<SubPart Key="AA_Glow_1" Ref="KSAShields_Subpart_Glow_Cyan">
+				<Transform>
+					<Scale X="0.5" Y="1" Z="1" />
+				</Transform>
+			</SubPart>
+		</SubParts>
+		<Connectors>
+			<Connector Key="_connectorFore">
+				<Transform>
+					<Position X="0.25" />
+					<Scale X="2" Y="2" Z="2" />
+				</Transform>
+			</Connector>
+			<Connector Key="_connectorAft">
+				<Transform>
+					<Position X="-0.25" />
+					<Rotation Z="3.1416" />
+					<Scale X="2" Y="2" Z="2" />
+				</Transform>
+			</Connector>
+		</Connectors>
+		<Components>
+			<Collider Key="Collider1">
+				<Colliders>
+					<Cylinder Key="CylinderCollider1">
+						<LocationAsmb X="0" Y="0" Z="0" />
+						<Collider2Asmb X="0" Y="0" Z="-1.5708" />
+						<LengthY M="0.5" />
+						<Radius M="1" />
+					</Cylinder>
+				</Colliders>
+			</Collider>
+		</Components>
+	</Part>
+	<Part Id="KSAShields_CompactRadial">
+		<SubParts>
+			<SubPart Key="AA_RadialCompact_Hull_1" Ref="KSAShields_Subpart_RadialCompact_Hull">
+				<Transform>
+					<Scale X="0.96153846" Y="0.89285714" Z="0.92699884" />
+				</Transform>
+			</SubPart>
+			<SubPart Key="AA_RadialCompact_Dark_1" Ref="KSAShields_Subpart_RadialCompact_Dark">
+				<Transform>
+					<Scale X="0.96153846" Y="0.89285714" Z="0.92699884" />
+				</Transform>
+			</SubPart>
+			<SubPart Key="AA_RadialCompact_Accent_1" Ref="KSAShields_Subpart_RadialCompact_Accent_Cyan">
+				<Transform>
+					<Scale X="0.96153846" Y="0.89285714" Z="0.92699884" />
+				</Transform>
+			</SubPart>
+			<SubPart Key="AA_RadialCompact_Glow_1" Ref="KSAShields_Subpart_RadialCompact_Glow_Cyan">
+				<Transform>
+					<Scale X="0.96153846" Y="0.89285714" Z="0.92699884" />
+				</Transform>
+			</SubPart>
+		</SubParts>
+		<Connectors>
+			<Connector Key="_connectorRadial">
+				<Transform>
+					<Rotation Y="-1.5708" />
+					<Scale X="0.5" Y="0.5" Z="0.5" />
+				</Transform>
+			</Connector>
+		</Connectors>
+		<Components>
+			<Collider Key="RadialCollider">
+				<Colliders>
+					<Box Key="RadialBoxCollider">
+						<LocationAsmb X="0" Y="0" Z="-0.20" />
+						<Collider2Asmb X="0" Y="0" Z="0" />
+						<LengthX M="0.50" />
+						<LengthY M="0.50" />
+						<LengthZ M="0.40" />
+					</Box>
+				</Colliders>
+			</Collider>
+		</Components>
+	</Part>
+</Assets>

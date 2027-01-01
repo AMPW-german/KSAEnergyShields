@@ -60,19 +60,22 @@ internal static class ShieldRadiationPass
 	{
 		try
 		{
-			if (!Universe.Rules.Radiation || ShieldPreview.ForCraft(__instance) is not { } bubble) return;
+			if (!Universe.Rules.Radiation) return;
+			BubblePreview? bubble = ShieldPreview.ForCraft(__instance);
+			if (bubble is null && !PoweredShields.HasGenerators(__instance.Parts)) return;
 
 			Int128 epoch = Universe.GetElapsedTime().Nanoseconds;
-			double pending = bubble.PendingRadiationSeconds(epoch);
-			double transmission = bubble.RadiationTransmissionAt(epoch);
+			double pending = bubble?.PendingRadiationSeconds(epoch) ?? PoweredShields.RadiationSeconds(__instance, epoch);
+			double transmission = bubble?.RadiationTransmissionAt(epoch) ?? 1;
 			if (pending > 0.0 && seconds > 0.0)
 			{
 				var profile = new DoseProfile(__result.Total, CollectionsMarshal.AsSpan(____doseTerms), 1.0);
 				double dose = profile.Integrate(nowSeconds - seconds, nowSeconds).Value();
 				double exposedDose = pending >= seconds ? dose
 					: profile.Integrate(nowSeconds - pending, nowSeconds).Value();
-				transmission = bubble.AbsorbRadiation(epoch,
-					ShieldRadiationBudget.Create(dose, exposedDose, MegajoulesPerSecondPerSievert));
+				transmission = bubble is not null
+					? bubble.AbsorbRadiation(epoch, ShieldRadiationBudget.Create(dose, exposedDose, MegajoulesPerSecondPerSievert))
+					: PoweredShields.RadiationTransmission(__instance, epoch, dose, exposedDose);
 			}
 
 			if (transmission >= 1.0) return;
@@ -97,11 +100,14 @@ internal static class ShieldRadiationPass
 	{
 		try
 		{
-			if (!Universe.Rules.Radiation || ShieldPreview.ForCraft(__instance) is not { } bubble) return;
+			if (!Universe.Rules.Radiation) return;
+			BubblePreview? bubble = ShieldPreview.ForCraft(__instance);
+			if (bubble is null && !PoweredShields.HasGenerators(__instance.Parts)) return;
 
 			// KSA skips its dose sampler when no crew or avionics need a dose.
 			UniverseTime now = Universe.GetElapsedTime();
-			double pending = bubble.PendingRadiationSeconds(now.Nanoseconds);
+			double pending = bubble?.PendingRadiationSeconds(now.Nanoseconds)
+				?? PoweredShields.RadiationSeconds(__instance, now.Nanoseconds, onlyUnsampled: true);
 			if (pending > 0.0)
 				_computeDose?.Invoke(__instance, pending, landed, now.Seconds());
 		}

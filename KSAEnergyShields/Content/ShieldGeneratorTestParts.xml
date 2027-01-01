@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Assets>
+	<!-- Debug package only: both slots share the same 6 kW cap. -->
+	<Part Id="KSAShields_DeveloperDualRing">
+		<SubParts>
+			<SubPart Key="AA_Hull_1" Ref="KSAShields_Subpart_Hull">
+				<Transform>
+					<Scale X="0.5" Y="1" Z="1" />
+				</Transform>
+			</SubPart>
+			<SubPart Key="AA_Dark_1" Ref="KSAShields_Subpart_Dark">
+				<Transform>
+					<Scale X="0.5" Y="1" Z="1" />
+				</Transform>
+			</SubPart>
+			<SubPart Key="AA_Accent_1" Ref="KSAShields_Subpart_Accent_Cyan">
+				<Transform>
+					<Scale X="0.5" Y="1" Z="1" />
+				</Transform>
+			</SubPart>
+			<SubPart Key="AA_Glow_1" Ref="KSAShields_Subpart_Glow_Cyan">
+				<Transform>
+					<Scale X="0.5" Y="1" Z="1" />
+				</Transform>
+			</SubPart>
+		</SubParts>
+		<Connectors>
+			<Connector Key="_connectorFore">
+				<Transform>
+					<Position X="0.25" />
+					<Scale X="2" Y="2" Z="2" />
+				</Transform>
+			</Connector>
+			<Connector Key="_connectorAft">
+				<Transform>
+					<Position X="-0.25" />
+					<Rotation Z="3.1416" />
+					<Scale X="2" Y="2" Z="2" />
+				</Transform>
+			</Connector>
+		</Connectors>
+		<Components>
+			<Collider Key="Collider1">
+				<Colliders>
+					<Cylinder Key="CylinderCollider1">
+						<LocationAsmb X="0" Y="0" Z="0" />
+						<Collider2Asmb X="0" Y="0" Z="-1.5708" />
+						<LengthY M="0.5" />
+						<Radius M="1" />
+					</Cylinder>
+				</Colliders>
+			</Collider>
+		</Components>
+	</Part>
+	<Part Id="KSAShields_DeveloperDualRing" Modify="Patch" DisplayName="Developer: Dual-slot Shield Ring">
+		<EditorTags Modify="Extend">
+			<EditorTag Ref="ShieldGenerators" />
+			<EditorTag Ref="Structural" />
+			<EditorTag Ref="NoFaceSnapping" />
+		</EditorTags>
+		<Diameters Modify="Extend">
+			<Diameter M="2" />
+		</Diameters>
+		<InertMasses Modify="Extend">
+			<SolidCylinderMass>
+				<Mass Kg="785" />
+				<Length M="0.50" />
+				<Radius M="1" />
+			</SolidCylinderMass>
+		</InertMasses>
+		<Components Modify="Extend">
+			<ShieldGenerator Key="Generator" HitAnimationId="KSAEnergyShields.Default" BubbleCount="2">
+				<MaxPower W="6000" />
+			</ShieldGenerator>
+		</Components>
+	</Part>
+</Assets>

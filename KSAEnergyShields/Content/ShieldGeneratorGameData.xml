@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Assets>
+	<EditorTagDef Id="ShieldGenerators" />
+	<Part Id="KSAShields_CompactRadial" Modify="Patch" DisplayName="Compact Radial Shield Generator">
+		<EditorTags Modify="Extend">
+			<EditorTag Ref="ShieldGenerators" />
+			<EditorTag Ref="Radial" />
+		</EditorTags>
+		<Connectors Modify="Extend">
+			<Connector Key="_connectorRadial" Modify="Patch">
+				<Flags>ToSurface</Flags>
+			</Connector>
+		</Connectors>
+		<InertMasses Modify="Extend">
+			<SolidCylinderMass>
+				<Mass Kg="39" />
+				<LocationAsmb Z="-0.2" />
+				<Paf2Asmb Y="1.5708" />
+				<Length M="0.4" />
+				<Radius M="0.25" />
+			</SolidCylinderMass>
+		</InertMasses>
+		<Components Modify="Extend">
+			<ShieldGenerator Key="Generator" HitAnimationId="KSAEnergyShields.Default">
+				<MaxPower W="800" />
+			</ShieldGenerator>
+		</Components>
+	</Part>
+	<Part Id="KSAShields_FrigateRing" Modify="Patch" DisplayName="Frigate Shield Ring">
+		<EditorTags Modify="Extend">
+			<EditorTag Ref="ShieldGenerators" />
+			<EditorTag Ref="Structural" />
+			<EditorTag Ref="NoFaceSnapping" />
+		</EditorTags>
+		<Diameters Modify="Extend">
+			<Diameter M="2" />
+		</Diameters>
+		<InertMasses Modify="Extend">
+			<SolidCylinderMass>
+				<Mass Kg="785" />
+				<Length M="0.50" />
+				<Radius M="1" />
+			</SolidCylinderMass>
+		</InertMasses>
+		<Components Modify="Extend">
+			<ShieldGenerator Key="Generator" HitAnimationId="KSAEnergyShields.Default">
+				<MaxPower W="6000" />
+			</ShieldGenerator>
+		</Components>
+	</Part>
+</Assets>

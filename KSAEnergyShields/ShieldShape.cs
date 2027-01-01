@@ -47,6 +47,17 @@ internal sealed class ShieldShape
 	internal double3 SurfacePoint(double3 parameter, double radius) => Stretch(parameter * radius);
 	internal double3 Unstretch(double3 point) => new(point.X / StretchX, point.Y / StretchY, point.Z / StretchZ);
 
+	internal static bool Clears(double3 outer, double3 inner, double clearance)
+		=> outer.X >= inner.X + clearance && outer.Y >= inner.Y + clearance && outer.Z >= inner.Z + clearance;
+
+	internal static double SurfaceArea(double3 axes)
+	{
+		if (axes.X == axes.Y && axes.Y == axes.Z) return 4 * Math.PI * axes.X * axes.X;
+		const double p = 1.6075;
+		return 4 * Math.PI * Math.Pow((Math.Pow(axes.X * axes.Y, p) + Math.Pow(axes.X * axes.Z, p)
+			+ Math.Pow(axes.Y * axes.Z, p)) / 3, 1 / p);
+	}
+
 	internal double ProjectedArea(double3 unitDirection, double radius)
 	{
 		if (!double.IsFinite(radius) || !(radius > 0.0)
