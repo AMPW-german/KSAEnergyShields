@@ -22,13 +22,12 @@ not the shield renderer.
   cheaper for the shield to handle and bypasses fuze behavior. The protected craft's own
   outgoing rounds and explosions that originate inside a layer do not hit that layer from
   the inside; an exterior burst from the craft's own shot can still load it.
-- **Radiation (recommended separate follow-up):** Structural damage from nuclear bursts
-  is in scope. Prompt dose, fallout, and belts go through `DoseRateHook`/`Radioactivity`,
-  not blast arrivals. Leave their dose unchanged in this pass rather than treating a
-  recurring crew dose sample as deposited shield energy. Include radiation only with a
-  distinct attenuation and capacity model agreed up front.
+- **Radiation (separate from combat):** Structural damage from nuclear bursts is in
+  scope. Prompt dose, fallout, and belts use KSA's dose sampler, not blast arrivals.
+  See [Radiation shielding](../../README.md#radiation-shielding) for dose attenuation
+  and its separate energy cost.
 - **Compatibility (approved):** Require `CombatDefense` v1 beside `BeamDefense` v1 for
-  all combat coverage. Older or absent KSArmory builds leave the bubble visual only.
+  all combat coverage. Older or absent KSArmory builds disable combat coverage.
 
 ## Work
 

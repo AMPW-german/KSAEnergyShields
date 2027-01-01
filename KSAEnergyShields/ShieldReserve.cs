@@ -90,6 +90,16 @@ internal sealed class ShieldReserve(double totalJoules, double pointJoules, doub
 	internal double Absorb(Int128 epoch, double3 unitDirection, double incidentJoules)
 		=> Absorb(epoch, unitDirection, incidentJoules, null, 0.0, default).Blocked;
 
+	internal ShieldLoad AbsorbDistributed(Int128 epoch, double incidentJoules)
+	{
+		if (!double.IsFinite(incidentJoules) || !(incidentJoules > 0.0)
+		    || (_lastEpoch is { } last && epoch < last))
+			return default;
+
+		Advance(epoch);
+		return Spend(epoch, incidentJoules, 1.0, RemainingJoules);
+	}
+
 	internal ShieldLoad Absorb(Int128 epoch, double3 unitDirection, double incidentJoules,
 	                           ShieldShape? shape, double coverage, ReadOnlySpan<ShieldShape.Exposure> exposure)
 	{

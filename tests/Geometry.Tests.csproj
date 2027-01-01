@@ -14,6 +14,7 @@
 		<Compile Include="..\KSAEnergyShields\ShieldShape.cs" Link="ShieldShape.cs" />
 		<Compile Include="..\KSAEnergyShields\ShieldColorCurve.cs" Link="ShieldColorCurve.cs" />
 		<Compile Include="..\KSAEnergyShields\ShieldPressure.cs" Link="ShieldPressure.cs" />
+		<Compile Include="..\KSAEnergyShields\ShieldRadiation.cs" Link="ShieldRadiation.cs" />
 		<Compile Include="..\KSAEnergyShields\ShieldReserve.cs" Link="ShieldReserve.cs" />
 		<Compile Include="..\KSAEnergyShields\ShieldHitField.cs" Link="ShieldHitField.cs" />
 		<Reference Include="Brutal.Numerics" HintPath="$(KSADir)/Brutal.Numerics.dll" />

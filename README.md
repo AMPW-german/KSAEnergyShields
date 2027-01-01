@@ -65,6 +65,32 @@ For each physics step, the shield spends 1% of the absorbed share of
 `q × projected area × speed × dt`, while applying `q × projected area` drag scaled by the full
 absorbed share. A depleted reserve passes the unabsorbed dynamic pressure through to the craft.
 
+## Radiation shielding
+
+When KSA's Radiation simulation rule is enabled, bubbles automatically block all modeled
+radiation dose to their own craft's crew and avionics while they can pay for it. This includes
+stellar and cosmic radiation, belts, particle events, and any dose another mod adds to KSA's
+sampler. It does not require KSArmory and does not alter the ambient radiation field, stock
+radiation gauges, or other craft.
+
+KSA provides dose rather than incident particle energy. In **Energy Shields Preview**,
+set **Radiation power (MJ / (s * Sv))** to a positive value (default `1`). It applies to
+all bubbles for the current mod session. Power scales with the unshielded dose expected
+over a fixed one-second reference: at the default, a field of `0.001 Sv/s` costs
+`0.001 MJ/s` (1 kW). The mod integrates that power over simulated time, so splitting the
+same dose into more updates does not increase the energy bill, nor does carrying more crew.
+
+Charge is drawn from the outermost layer inward, even without crew. Radiation uses total
+reserve, not point patches or hardening. If the stack can't pay in full, the unpaid fraction
+passes through to KSA's normal hull shielding and dose handling. It does not undo dose
+already received. The preview panel displays the latest passed fraction and energy spent.
+
+To smoke-test it, spawn a bubble while flying through an active radiation belt with the
+Radiation rule enabled. With charge available, the ambient gauge should keep reading
+nonzero, the bubble should report 0% passed, and crew and avionics dose should stop rising.
+Pause and confirm charge stops changing. Resume, then remove the bubble or exhaust its stack
+and verify dose can accumulate again. Repeat without KSArmory enabled.
+
 ## Shield color curves
 
 The **Main color curve** and **Hit color curve** map remaining charge to RGBA. Add or remove
@@ -122,16 +148,17 @@ dotnet build -c Release -p:CopyToLocalMods=false -p:KSArmoryDll=/path/to/KSArmor
 Enable KSArmory and KSAEnergyShields in the same StarMap profile. The adapter is part of
 KSAEnergyShields; disable or remove the old `KSAEnergyShields.KSArmory` mod if present.
 KSArmory is an optional StarMap dependency. With no KSArmory, or an older build without
-the area-defense interface, the bubble is visual only. The preview panel reports the
-available combat support.
+the area-defense interface, the bubble still supports radiation and dynamic pressure,
+but combat interception is unavailable. The preview panel reports the available combat support.
 
 Charged layers absorb damaging beams, incoming projectiles, and external blast and
 fragments. Each layer spends reserve before passing the remainder inward. A projectile
 that gets through retains only its remaining kinetic energy.
 An armed explosive stopped on contact detonates just outside the layer; an inert or
 unarmed round stops without a burst. The blast has to spend the shield's remaining
-charge separately. Outgoing projectiles, laser designation, paintball, stock collisions,
-and radiation dose and fallout do not spend shield charge.
+charge separately. Outgoing projectiles, laser designation, paintball, and stock collisions
+do not spend shield charge. Radiation dose, including fallout when supplied to KSA's sampler,
+is handled separately by radiation shielding.
 
 Area effects are sampled over the exposed shield surface, not treated as a point.
 A footprint no larger than the configured patch uses both local and total capacity.
@@ -162,7 +189,7 @@ not the laser-designator control.
    it still has total charge. Sweeping to a fresh area should let the outer layer absorb again.
 3. Stop firing and watch the layers recover in simulated time. Pause to check that recharge
    stops. Designation alone must not drain charge. With KSArmory disabled, the preview should
-   still spawn and report visual-only mode.
+   still spawn and report that combat interception is unavailable.
 4. Set **New layer patch area** to 50% and spawn a thin, stretched shield. Check that
    the patch on the flank and the patch near the extended end each span roughly half
    the shell, with tint fading equally far in both stretched map directions. Orbit

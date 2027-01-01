@@ -12,6 +12,7 @@ public class KSAEnergyShields
 	private IDisposable? _beamRegistration;
 	private string _beamStatus = "Checking for KSArmory...";
 	private string _pressureStatus = "Checking the KSA aerodynamic hook...";
+	private string _radiationStatus = "Checking the KSA radiation hooks...";
 	private float _nextPatchPercent = 5f;
 	private float _nextPatchRecoveryDelay = (float)ShieldReserve.DefaultLocalRecoveryDelaySeconds;
 	private float _nextDynamicPressureAbsorptionPercent;
@@ -34,8 +35,10 @@ public class KSAEnergyShields
 		if (_modDirectory is null || _beamRegistration is not null) return;
 		ShieldSurfacePass.Install();
 		_pressureStatus = ShieldPressurePass.Install();
+		_radiationStatus = ShieldRadiationPass.Install();
 		(_beamRegistration, _beamStatus) = OptionalBeamAdapter.Connect(_modDirectory);
 		Console.WriteLine($"[KSAEnergyShields] {_pressureStatus}");
+		Console.WriteLine($"[KSAEnergyShields] {_radiationStatus}");
 		Console.WriteLine($"[KSAEnergyShields] {_beamStatus}");
 	}
 
@@ -60,6 +63,12 @@ public class KSAEnergyShields
 		{
 			ImGui.TextDisabled(_beamStatus);
 			ImGui.TextDisabled(_pressureStatus);
+			ImGui.TextDisabled(_radiationStatus);
+			float radiationPower = ShieldRadiationPass.MegajoulesPerSecondPerSievert;
+			if (ImGui.InputFloat("Radiation power (MJ / (s * Sv))", ref radiationPower, 0f, 0f, "%.6g")
+			    && float.IsFinite(radiationPower) && radiationPower > 0f)
+				ShieldRadiationPass.MegajoulesPerSecondPerSievert = radiationPower;
+			ImGui.TextDisabled("Uses the unshielded dose expected over one second. Applies to all bubbles.");
 			if (ImGui.BeginCombo("New bubble hit animation", _nextAnimation ?? "Default"))
 			{
 				if (ImGui.Selectable("Default", _nextAnimation is null))
@@ -126,6 +135,10 @@ public class KSAEnergyShields
 						$"{pressure.Density:0.####} kg/m^3, {pressure.Area:0.##} m^2, dt {pressure.Dt:0.####} s");
 					ImGui.TextDisabled($"Pressure energy: {FormatEnergy(pressure.AbsorbedJoules)} / " +
 						$"{FormatEnergy(pressure.RequestedJoules)} requested");
+					BubblePreview.RadiationReadout radiation = preview.LastRadiationReadout;
+					if (radiation.RequestedJoules > 0.0)
+						ImGui.TextDisabled($"Last radiation sample: {radiation.Transmission:P1} passed, " +
+							$"{FormatEnergy(radiation.AbsorbedJoules)} / {FormatEnergy(radiation.RequestedJoules)} spent");
 
 					float stretchX = (float)preview.Shape.StretchX;
 					float stretchY = (float)preview.Shape.StretchY;
@@ -219,6 +232,7 @@ public class KSAEnergyShields
 		_beamRegistration = null;
 		ShieldPreview.Clear();
 		ShieldPressurePass.Remove();
+		ShieldRadiationPass.Remove();
 		ShieldSurfacePass.Remove();
 	}
 }

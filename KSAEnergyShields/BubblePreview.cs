@@ -17,6 +17,8 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 	private float _dynamicPressureAbsorptionPercent;
 	private Int128? _effectivePressureEpoch;
 	private double _effectivePeakPressurePa;
+	private Int128? _radiationEpoch;
+	private RadiationReadout _radiation = new(0.0, 0.0, 1.0);
 
 	public Vehicle Craft { get; } = craft;
 	internal ShieldShape Shape { get; private set; } = shape;
@@ -30,6 +32,13 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 		}
 	}
 	private PressureReadout _lastPressureReadout;
+	internal RadiationReadout LastRadiationReadout
+	{
+		get
+		{
+			lock (_pressureGate) return _radiation;
+		}
+	}
 
 	internal void SetStretch(double3 stretch)
 	{
@@ -48,6 +57,7 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 			var layer = new Layer(_layers.Count, patchPercent, localRecoveryDelaySeconds, hardening);
 			layer.Reserve.Advance(epoch);
 			_layers.Add(layer);
+			_radiationEpoch ??= epoch;
 		}
 	}
 
@@ -120,6 +130,47 @@ internal sealed class BubblePreview(Vehicle craft, ShieldShape shape, IShieldHit
 			return absorbed;
 		}
 	}
+
+	internal double PendingRadiationSeconds(Int128 epoch)
+	{
+		lock (_pressureGate)
+			return _radiationEpoch is { } previous && epoch > previous ? (double)(epoch - previous) / 1e9 : 0.0;
+	}
+
+	internal double RadiationTransmissionAt(Int128 epoch)
+	{
+		lock (_pressureGate)
+			return _radiationEpoch == epoch ? _radiation.Transmission : 1.0;
+	}
+
+	internal double AbsorbRadiation(Int128 epoch, ShieldRadiationBudget budget)
+	{
+		lock (_pressureGate)
+		{
+			if (_radiationEpoch is not { } previous || epoch <= previous)
+				return _radiationEpoch == epoch ? _radiation.Transmission : 1.0;
+
+			double remaining = budget.RequestedJoules;
+			double absorbed = 0.0;
+			for (int i = _layers.Count - 1; i >= 0 && remaining > 0.0; i--)
+			{
+				Layer layer = _layers[i];
+				lock (layer.Sync)
+				{
+					double blocked = layer.Reserve.AbsorbDistributed(epoch, remaining).Blocked;
+					absorbed += blocked;
+					remaining -= blocked;
+				}
+			}
+
+			_radiationEpoch = epoch;
+			double transmission = budget.Transmission(remaining);
+			_radiation = new RadiationReadout(budget.RequestedJoules, absorbed, transmission);
+			return transmission;
+		}
+	}
+
+	internal readonly record struct RadiationReadout(double RequestedJoules, double AbsorbedJoules, double Transmission);
 
 	internal double Absorb(Layer layer, Int128 epoch, double incidentJoules, double3 outwardNormalEcl)
 	{
